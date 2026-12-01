@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { PdfClient } from "../adapters/pdf/client";
 import type { PageInfo, Payload, Reply } from "../adapters/pdf/types";
-import { RasterCache, type Tile } from "../core/render/tiles";
+import { RasterCache, RASTER_SETTLE_MS, type Tile } from "../core/render/tiles";
 import {
   paintOpaque,
   releaseCanvas,
@@ -21,6 +21,7 @@ export function usePdfRaster({
   onSurfaceChange,
   pages,
   tiles,
+  macDesktop,
   visible,
   revision,
   onRendering,
@@ -33,7 +34,8 @@ export function usePdfRaster({
   surfaces: RefObject<SurfaceMap>;
   onSurfaceChange: () => void;
   pages: PageInfo[];
-  tiles: Tile[];
+  tiles: Tile[] | null;
+  macDesktop: boolean;
   visible: number[];
   revision: number;
   onRendering: (value: boolean) => void;
@@ -45,6 +47,7 @@ export function usePdfRaster({
   const version = useRef(-1);
   const previews = useRef(new WeakMap<HTMLCanvasElement, string>());
   const running = useRef<Promise<unknown>>(Promise.resolve());
+  const waitingForZoom = useRef(false);
   const spec = JSON.stringify({ tiles, visible });
   useEffect(() => {
     let cancelled = false;
@@ -60,17 +63,30 @@ export function usePdfRaster({
       owner.current = c;
       version.current = revision;
     }
-    const plan = JSON.parse(spec) as { tiles: Tile[]; visible: number[] };
-    const keys = new Set(plan.tiles.map((tile) => tile.key));
+    const plan = JSON.parse(spec) as {
+      tiles: Tile[] | null;
+      visible: number[];
+    };
+    const plannedTiles = plan.tiles;
     for (const layer of layers.current.values())
-      layer.dataset.rendering = plan.tiles.length ? "true" : "false";
+      layer.dataset.rendering = plannedTiles?.length === 0 ? "false" : "true";
+    onRendering(false);
+    // Keep the live tiles during a Mac zoom. A pure pan can still load newly
+    // exposed tiles as soon as their plan is stable.
+    if (!plannedTiles) {
+      waitingForZoom.current = true;
+      return;
+    }
+    const delay = waitingForZoom.current ? 0 : RASTER_SETTLE_MS;
+    waitingForZoom.current = false;
+    const keys = new Set(plannedTiles.map((tile) => tile.key));
     // Retain nearby old-resolution details during zoom, with a 16 MiB budget.
     // Their CSS transform responds immediately while fresh details arrive.
     const bounds = new Map<
       number,
       { left: number; top: number; right: number; bottom: number }
     >();
-    for (const tile of plan.tiles) {
+    for (const tile of plannedTiles) {
       const next = {
         left: tile.x / tile.scale,
         top: tile.y / tile.scale,
@@ -118,7 +134,6 @@ export function usePdfRaster({
         onSurfaceChange();
       }
     }
-    onRendering(false);
     const request = async (payload: Payload): Promise<Reply | undefined> => {
       const prior = running.current;
       const task = (async () => {
@@ -234,7 +249,7 @@ export function usePdfRaster({
             previews.current.set(canvas, key);
             onSurfaceChange();
           }
-          for (const tile of plan.tiles) {
+          for (const tile of plannedTiles) {
             if (stale()) return;
             const existing = details.current.get(tile.key);
             if (existing?.canvas.isConnected) {
@@ -284,6 +299,7 @@ export function usePdfRaster({
               canvas,
               host: layer,
               overview: false,
+              alignPatchToTile: macDesktop,
               overlay: null,
               nativeRevision: -1,
             };
@@ -334,13 +350,14 @@ export function usePdfRaster({
           }
         }
       })();
-    }, 100);
+    }, delay);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [
     spec,
+    macDesktop,
     pages,
     revision,
     client,

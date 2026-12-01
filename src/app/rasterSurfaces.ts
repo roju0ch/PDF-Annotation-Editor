@@ -20,6 +20,7 @@ export type RasterSurface = {
   canvas: HTMLCanvasElement;
   host: HTMLDivElement;
   overview: boolean;
+  alignPatchToTile?: boolean;
   overlay: HTMLCanvasElement | null;
   nativeRevision: number;
 };
@@ -84,14 +85,28 @@ export async function replaceSurfaceOverlay(
   const canvas = document.createElement("canvas");
   canvas.className = "annotation-raster";
   canvas.setAttribute("aria-hidden", "true");
-  Object.assign(canvas.style, {
-    position: "absolute",
-    pointerEvents: "none",
-    left: `${surface.cssLeft + ((box.x - surface.x) / surface.width) * surface.cssWidth}px`,
-    top: `${surface.cssTop + ((box.y - surface.y) / surface.height) * surface.cssHeight}px`,
-    width: `${(box.width / surface.width) * surface.cssWidth}px`,
-    height: `${(box.height / surface.height) * surface.cssHeight}px`,
-  });
+  // Position a macOS detail patch from its tile origin in integer raster pixels.
+  // Independently rounding the patch's four CSS edges can shift a glyph by a
+  // device pixel. Its backing stays cropped and the clean tile stays reusable.
+  Object.assign(
+    canvas.style,
+    surface.alignPatchToTile
+      ? {
+          zoom: "var(--pdf-inverse-layout-scale)",
+          left: `calc(${surface.cssLeft}px * var(--pdf-layout-scale))`,
+          top: `calc(${surface.cssTop}px * var(--pdf-layout-scale))`,
+          width: `${box.width}px`,
+          height: `${box.height}px`,
+          transformOrigin: "0 0",
+          transform: `scale(calc(var(--pdf-layout-scale) / ${surface.scale})) translate(${box.x - surface.x}px, ${box.y - surface.y}px)`,
+        }
+      : {
+          left: `${surface.cssLeft + ((box.x - surface.x) / surface.width) * surface.cssWidth}px`,
+          top: `${surface.cssTop + ((box.y - surface.y) / surface.height) * surface.cssHeight}px`,
+          width: `${(box.width / surface.width) * surface.cssWidth}px`,
+          height: `${(box.height / surface.height) * surface.cssHeight}px`,
+        },
+  );
   Object.assign(canvas.dataset, {
     page: String(surface.page),
     scale: String(surface.scale),
