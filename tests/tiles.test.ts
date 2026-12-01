@@ -12,6 +12,28 @@ const large = [{ width: 10000, height: 7000 }];
 const box = { x: 390, y: 720 };
 
 describe("viewport tile plan", () => {
+  it("uses the exact device density for settled Mac tiles within the live pixel budget", () => {
+    const view = { x: -400, y: -250, scale: 1.25 };
+    for (const dpr of [1, 1.5, 2]) {
+      const tiles = visibleTilePlan(large, [0], [0], view, box, dpr, "device");
+      expect(tiles.length).toBeGreaterThan(0);
+      expect(tiles.every((tile) => tile.scale === view.scale * dpr)).toBe(true);
+    }
+    const limited = visibleTilePlan(
+      large,
+      [0],
+      [0],
+      view,
+      { x: 3840, y: 2160 },
+      4,
+      "device",
+    );
+    expect(limited[0].scale).toBeLessThan(view.scale * 4);
+    expect(
+      limited.reduce((sum, tile) => sum + tile.width * tile.height, 0),
+    ).toBeLessThanOrEqual(MAX_LIVE_RASTER_PIXELS);
+  });
+
   it("increases detail at large-plan zoom without allocating a whole-page raster", () => {
     for (const zoom of [0.1, 1, 4, 12]) {
       const tiles = visibleTilePlan(

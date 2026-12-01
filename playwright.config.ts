@@ -1,14 +1,18 @@
 import { defineConfig } from "@playwright/test";
+const requestedBrowser = process.env.PLAYWRIGHT_BROWSER;
+const browserName =
+  requestedBrowser === "firefox" || requestedBrowser === "webkit"
+    ? requestedBrowser
+    : "chromium";
 export default defineConfig({
   testDir: "tests/e2e",
   workers: 1,
   use: {
-    browserName:
-      process.env.PLAYWRIGHT_BROWSER === "firefox" ? "firefox" : "chromium",
+    browserName,
     baseURL: "http://127.0.0.1:4173/PDF-Annotation-Editor/",
     viewport: { width: 1440, height: 900 },
     launchOptions:
-      process.env.CHROMIUM_PATH && process.env.PLAYWRIGHT_BROWSER !== "firefox"
+      process.env.CHROMIUM_PATH && browserName === "chromium"
         ? { executablePath: process.env.CHROMIUM_PATH }
         : {},
   },

@@ -4,7 +4,9 @@ import { safeViewport } from "./adapters/platform/safeArea";
 import { useAnnotationRaster } from "./app/useAnnotationRaster";
 import type { SurfaceMap } from "./app/rasterSurfaces";
 import { usePdfRaster } from "./app/usePdfRaster";
-import { visibleTilePlan } from "./core/render/tiles";
+import { RASTER_SETTLE_MS, visibleTilePlan } from "./core/render/tiles";
+import { PdfWorld } from "./app/PdfWorld";
+import { isTauri } from "@tauri-apps/api/core";
 import { PageOrganizer } from "./app/PageOrganizer";
 import { AnnotationContextMenu } from "./app/AnnotationContextMenu";
 import { FreeTextDialog } from "./app/FreeTextDialog";
@@ -110,6 +112,8 @@ function scrollView(
 export default function App() {
   const multipleWindows = supportsMultiplePdfWindows();
   const ios = isIosApp();
+  const macDesktop =
+    isTauri() && !ios && /\bMacintosh\b/.test(navigator.userAgent);
   const exportLabel = ios
     ? "PDF speichern …"
     : usesNativeSave()
@@ -144,6 +148,27 @@ export default function App() {
   const [page, setPage] = useState(0),
     [continuous, setContinuous] = useState(true),
     [view, setView] = useState<View>(initial);
+  const [settledView, setSettledView] = useState<View>(initial);
+  const [macPixelRatio, setMacPixelRatio] = useState(
+    () => window.devicePixelRatio || 1,
+  );
+  useEffect(() => {
+    if (!macDesktop) return;
+    const query = window.matchMedia(`(resolution: ${macPixelRatio}dppx)`);
+    const sync = () => setMacPixelRatio(window.devicePixelRatio || 1);
+    query.addEventListener("change", sync);
+    sync();
+    return () => query.removeEventListener("change", sync);
+  }, [macDesktop, macPixelRatio]);
+  const moving = macDesktop && view !== settledView;
+  useEffect(() => {
+    if (!moving) return;
+    const timer = window.setTimeout(
+      () => setSettledView(view),
+      RASTER_SETTLE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [moving, view]);
   const [box, setBox] = useState<Point>({ x: 800, y: 600 });
   const [rendering, setRendering] = useState(false);
   const offsets = useMemo(() => {
@@ -842,14 +867,18 @@ export default function App() {
         Math.abs((b.top + b.p.height / 2) * view.scale + view.y - box.y / 2),
     )
     .slice(0, 6);
-  const tiles = visibleTilePlan(
-    pages,
-    tops,
-    visible.map(({ i }) => i),
-    view,
-    box,
-    window.devicePixelRatio || 1,
-  );
+  const tiles =
+    macDesktop && view.scale !== settledView.scale
+      ? null
+      : visibleTilePlan(
+          pages,
+          tops,
+          visible.map(({ i }) => i),
+          view,
+          box,
+          macDesktop ? macPixelRatio : window.devicePixelRatio || 1,
+          macDesktop ? "device" : "bucketed",
+        );
   usePdfRaster({
     client,
     canvases,
@@ -859,6 +888,7 @@ export default function App() {
     onSurfaceChange,
     pages,
     tiles,
+    macDesktop,
     visible: visible.map(({ i }) => i),
     revision: contentRevision,
     onRendering: setRendering,
@@ -1327,13 +1357,10 @@ export default function App() {
             </div>
           )}
           {ready && (
-            <div
+            <PdfWorld
               key={generation.current}
-              className="world"
-              data-testid="world"
-              style={{
-                transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-              }}
+              view={view}
+              settled={macDesktop ? settledView : undefined}
             >
               {(continuous
                 ? pages.map((p, i) => ({ p, i }))
@@ -1392,7 +1419,7 @@ export default function App() {
                   )}
                 </div>
               ))}
-            </div>
+            </PdfWorld>
           )}
         </div>
         {textMode && pdfText.selection && (

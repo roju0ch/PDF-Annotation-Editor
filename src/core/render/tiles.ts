@@ -1,6 +1,7 @@
 import type { Point, View } from "../viewport";
 
 export const TILE_SIZE = 1024;
+export const RASTER_SETTLE_MS = 100;
 const TILE_STEP = TILE_SIZE - 4; // Two raster pixels of bleed on each edge.
 export const MAX_VISIBLE_TILES = 256;
 export const RASTER_CACHE_BYTES = 32 * 1024 * 1024;
@@ -15,12 +16,19 @@ export type Tile = {
   key: string;
 };
 
+type TileDensity = "bucketed" | "device";
+
 /** Pixel density is a viewport property, independent of the size of a PDF page. */
-export function rasterScale(viewScale: number, devicePixelRatio: number) {
+export function rasterScale(
+  viewScale: number,
+  devicePixelRatio: number,
+  density: TileDensity = "bucketed",
+) {
   const dpr = Number.isFinite(devicePixelRatio)
     ? Math.max(1, Math.min(4, devicePixelRatio))
     : 1;
   const requested = viewScale * dpr;
+  if (density === "device") return Math.min(128, requested);
   return Math.min(128, 2 ** (Math.ceil(Math.log2(requested) * 2) / 2));
 }
 
@@ -32,6 +40,7 @@ export function visibleTilePlan(
   view: View,
   box: Point,
   devicePixelRatio: number,
+  density: TileDensity = "bucketed",
 ): Tile[] {
   if (
     ![view.x, view.y, view.scale, box.x, box.y].every(Number.isFinite) ||
@@ -40,8 +49,12 @@ export function visibleTilePlan(
     box.y <= 0
   )
     return [];
-  let scale = rasterScale(view.scale, devicePixelRatio);
-  let level = Math.round(Math.log2(scale) * 2);
+  let scale = rasterScale(view.scale, devicePixelRatio, density);
+  const requestedLevel = Math.log2(scale) * 2;
+  let level =
+    density === "device"
+      ? Math.ceil(requestedLevel)
+      : Math.round(requestedLevel);
   for (;;) {
     const tiles = tilesAtScale(
       pages,

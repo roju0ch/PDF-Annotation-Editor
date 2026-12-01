@@ -222,9 +222,12 @@ for (const platform of ["macos", "windows", "linux"] as const) {
       });
     const reports = (await windowState(page)).reports.length;
     const geometry = () =>
-      page.getByTestId("world").evaluate((element) => {
-        const matrix = new DOMMatrix(getComputedStyle(element).transform);
-        return { scale: matrix.a, x: matrix.e };
+      page.getByTestId("page-0").evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          scale: bounds.width / parseFloat(element.style.width),
+          x: bounds.x,
+        };
       });
     const before = await geometry();
     const bounds = (await page.getByTestId("viewport").boundingBox())!;
