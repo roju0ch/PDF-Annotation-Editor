@@ -29,6 +29,8 @@ export class TileRasterizer {
   private contentLists = new Map<number, mupdf.DisplayList>();
   private bounds = new Map<number, mupdf.Rect[]>();
   private text?: { id: number; page: PageText };
+  private searchTexts = new Map<number, string>();
+  private cachedSearchChars = 0;
   constructor(private doc: mupdf.PDFDocument) {}
 
   /** Native annotation changes must never evict the page-content display list. */
@@ -41,6 +43,8 @@ export class TileRasterizer {
     this.invalidateAnnotations();
     this.text?.page.destroy();
     this.text = undefined;
+    this.searchTexts.clear();
+    this.cachedSearchChars = 0;
     this.drop(this.contentLists);
     mupdf.shrinkStore(50);
   }
@@ -135,6 +139,18 @@ export class TileRasterizer {
       };
     }
     return this.text.page;
+  }
+
+  searchableText(page: number, info: PageInfo) {
+    const cached = this.searchTexts.get(info.id);
+    if (cached !== undefined) return cached;
+    const text = this.pageText(page, info).searchText();
+    // Keep typing fast without retaining native page geometry for the whole PDF.
+    if (this.cachedSearchChars + text.length <= 8_000_000) {
+      this.searchTexts.set(info.id, text);
+      this.cachedSearchChars += text.length;
+    }
+    return text;
   }
 
   // Borrowed from this renderer: callers must not destroy the list.

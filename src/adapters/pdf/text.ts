@@ -1,5 +1,6 @@
 import type { DisplayList, Point, Quad, StructuredText } from "mupdf";
 import type { TextQuery, TextSelection } from "./types";
+import { locateTextMatch, normalizeSearchText } from "./search";
 
 // Midpoints lie inside the text line even on rotated pages. The Quad uses
 // MuPDF's upper-left, upper-right, lower-left, lower-right order.
@@ -24,59 +25,67 @@ export class PageText {
   private readonly text: StructuredText;
   private first?: Point;
   private last?: Point;
-  private words: Quad[] = [];
+  private words?: Quad[];
   constructor(contents: DisplayList) {
     this.text = contents.toStructuredText("");
-    try {
-      let word: Quad | undefined;
-      let direction = 0;
-      this.text.walk({
-        beginLine: () => {
+  }
+  searchText() {
+    return normalizeSearchText(this.text.asText());
+  }
+  locateMatch(start: number, end: number) {
+    return locateTextMatch(this.text, start, end);
+  }
+  private wordQuads() {
+    if (this.words) return this.words;
+    const words: Quad[] = [];
+    let word: Quad | undefined;
+    let direction = 0;
+    this.text.walk({
+      beginLine: () => {
+        word = undefined;
+      },
+      onChar: (ch, _origin, font, _size, quad, _color, bidi) => {
+        font.destroy(); // MuPDF.js retains a font reference for each callback.
+        const rtl = bidi & 1;
+        this.first ??= edge(quad, !!rtl);
+        this.last = edge(quad, !rtl);
+        if (!ch.trim()) {
           word = undefined;
-        },
-        onChar: (ch, _origin, font, _size, quad, _color, bidi) => {
-          font.destroy(); // MuPDF.js retains a font reference for each callback.
-          const rtl = bidi & 1;
-          this.first ??= edge(quad, !!rtl);
-          this.last = edge(quad, !rtl);
-          if (!ch.trim()) {
-            word = undefined;
-            return;
-          }
-          if (!word || direction !== rtl) {
-            if (this.words.length >= 100_000)
-              throw new Error(
-                "Diese Seite enthält zu viele Wörter für die Textauswahl.",
-              );
-            word = [...quad];
-            this.words.push(word);
-            direction = rtl;
-          } else {
-            const i = rtl ? 0 : 2;
-            word[i] = quad[i];
-            word[i + 1] = quad[i + 1];
-            word[i + 4] = quad[i + 4];
-            word[i + 5] = quad[i + 5];
-          }
-        },
-      });
-    } catch (error) {
-      this.destroy();
-      throw error;
-    }
+          return;
+        }
+        if (!word || direction !== rtl) {
+          if (words.length >= 100_000)
+            throw new Error(
+              "Diese Seite enthält zu viele Wörter für die Textauswahl.",
+            );
+          word = [...quad];
+          words.push(word);
+          direction = rtl;
+        } else {
+          const i = rtl ? 0 : 2;
+          word[i] = quad[i];
+          word[i + 1] = quad[i + 1];
+          word[i + 4] = quad[i + 4];
+          word[i + 5] = quad[i + 5];
+        }
+      },
+    });
+    this.words = words;
+    return words;
   }
   destroy() {
     this.text.destroy();
   }
   select(query: TextQuery): TextSelection {
-    const readable = this.words.length > 0;
+    const words = this.wordQuads();
+    const readable = words.length > 0;
     const empty = { readable, text: "", quads: [] };
     if (!readable || !this.first || !this.last || query.mode === "probe")
       return empty;
     let start = this.first,
       end = this.last;
     if (query.mode === "word") {
-      const word = this.words.find((quad) => containsPoint(quad, query.at));
+      const word = words.find((quad) => containsPoint(quad, query.at));
       if (!word) return empty;
       start = edge(word, false);
       end = edge(word, true);

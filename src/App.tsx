@@ -1,4 +1,9 @@
-import { ManualTextCopy, PdfTextOverlay } from "./app/PdfTextSelection";
+import {
+  ManualTextCopy,
+  PdfTextHighlight,
+  PdfTextOverlay,
+} from "./app/PdfTextSelection";
+import { PdfSearchPanel, type SearchMark } from "./app/PdfSearchPanel";
 import { usePdfText } from "./app/usePdfText";
 import { safeViewport } from "./adapters/platform/safeArea";
 import { useAnnotationRaster } from "./app/useAnnotationRaster";
@@ -148,6 +153,9 @@ export default function App() {
   const [page, setPage] = useState(0),
     [continuous, setContinuous] = useState(true),
     [view, setView] = useState<View>(initial);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchMark, setSearchMark] = useState<SearchMark | null>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const [settledView, setSettledView] = useState<View>(initial);
   const [macPixelRatio, setMacPixelRatio] = useState(
     () => window.devicePixelRatio || 1,
@@ -236,6 +244,76 @@ export default function App() {
     pagesChanged,
   );
   const textMode = annotation.tool === "pdfText";
+  const searchBlocked =
+    !pages.length || loading || annotation.formDirty || annotation.busy;
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchMark(null);
+    stage.current?.focus({ preventScroll: true });
+  }, []);
+  const { closeContext } = annotation;
+  const openSearch = useCallback(() => {
+    closeContext();
+    document
+      .querySelectorAll<HTMLElement>(".compact-menu:popover-open")
+      .forEach((menu) => menu.hidePopover());
+    setSearchOpen(true);
+    searchField.current?.focus();
+    searchField.current?.select();
+  }, [closeContext]);
+  useEffect(() => {
+    const find = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "f" &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
+        !searchBlocked &&
+        !document.querySelector("dialog[open]")
+      ) {
+        event.preventDefault();
+        openSearch();
+      }
+    };
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, [openSearch, searchBlocked]);
+
+  const revealSearchMark = useCallback(
+    (mark: SearchMark | null) => {
+      setSearchMark(mark);
+      if (!mark) return;
+      const info = pages[mark.page];
+      let left = Infinity,
+        top = Infinity,
+        right = -Infinity,
+        bottom = -Infinity;
+      for (const quad of mark.quads) {
+        for (let i = 0; i < quad.length; i += 2) {
+          left = Math.min(left, quad[i]);
+          right = Math.max(right, quad[i]);
+          top = Math.min(top, quad[i + 1]);
+          bottom = Math.max(bottom, quad[i + 1]);
+        }
+      }
+      setPage(mark.page);
+      setView(({ scale }) => {
+        const fits =
+          (right - left) * scale <= box.x && (bottom - top) * scale <= box.y;
+        const first = mark.quads[0];
+        const x =
+          (fits ? left + right : first[0] + first[6]) / 2 - info.origin[0];
+        const y =
+          (fits ? top + bottom : first[1] + first[7]) / 2 -
+          info.origin[1] +
+          tops[mark.page];
+        return { scale, x: box.x / 2 - x * scale, y: box.y / 2 - y * scale };
+      });
+    },
+    [box, pages, tops],
+  );
   const pdfText = usePdfText(
     textMode,
     client,
@@ -265,6 +343,14 @@ export default function App() {
   const escape = useCallback(
     (event: KeyboardEvent) => {
       cancelPendingPointer.current();
+      if (
+        searchOpen &&
+        !contextMenu &&
+        !document.querySelector("dialog[open]")
+      ) {
+        closeSearch();
+        return true;
+      }
       if (textMode && !annotation.freeTextDraft && !contextMenu) {
         if (
           document.querySelector("dialog[open]") ||
@@ -281,7 +367,14 @@ export default function App() {
       if (handled && contextMenu) stage.current?.focus({ preventScroll: true });
       return handled;
     },
-    [escapeEditor, contextMenu, textMode, annotation.freeTextDraft],
+    [
+      escapeEditor,
+      contextMenu,
+      textMode,
+      annotation.freeTextDraft,
+      searchOpen,
+      closeSearch,
+    ],
   );
   useMenuKeyboard(escape);
   const annotationInput = useRef(annotation.gesture);
@@ -927,6 +1020,8 @@ export default function App() {
       client.current = null;
       generation.current++;
       annotation.reset();
+      setSearchOpen(false);
+      setSearchMark(null);
       setPages([]);
       setFileInfo({ fileName: "" });
       setError("");
@@ -968,17 +1063,25 @@ export default function App() {
       openingClient.current = null;
       generation.current++;
       annotation.reset(result.editor!);
+      setSearchOpen(false);
+      setSearchMark(null);
       setPages(infos);
       setFileInfo({ fileName: file.name, sourceId });
       setPage(0);
       setContinuous(true);
       setRendering(false);
+      // The search panel closes with the previous document. Fit to the whole workspace.
+      const workspace = stage.current!.parentElement!;
       updateView(() =>
-        fit(infos[0].width, infos[0].height, current.current.box),
+        fit(infos[0].width, infos[0].height, {
+          x: workspace.clientWidth,
+          y: workspace.clientHeight,
+        }),
       );
       if (
         (document.activeElement === document.body ||
-          document.activeElement === fileInput.current) &&
+          document.activeElement === fileInput.current ||
+          document.activeElement === searchField.current) &&
         !document.querySelector(openControlSelector)
       )
         stage.current?.focus({ preventScroll: true });
@@ -1043,6 +1146,18 @@ export default function App() {
         </div>
         <DirectTools editor={annotation} ready={ready} />
         <div className="document-actions">
+          <button
+            className="icon-button"
+            aria-label="PDF durchsuchen"
+            aria-keyshortcuts="Control+f Meta+f"
+            aria-expanded={searchOpen}
+            aria-controls={searchOpen ? "pdf-search" : undefined}
+            title="PDF durchsuchen (Strg/Cmd+F)"
+            disabled={!searchOpen && searchBlocked}
+            onClick={searchOpen ? closeSearch : openSearch}
+          >
+            <Icon name="search" />
+          </button>
           <button
             className="icon-button"
             popoverTarget="pages-menu"
@@ -1327,6 +1442,16 @@ export default function App() {
         </div>
       )}
       <div className="workspace">
+        {searchOpen && (
+          <PdfSearchPanel
+            client={client}
+            pages={pages}
+            field={searchField}
+            onMark={revealSearchMark}
+            onClose={closeSearch}
+            blocked={searchBlocked}
+          />
+        )}
         <div
           ref={stage}
           className={textMode ? "stage pdf-text-tool" : "stage"}
@@ -1373,6 +1498,13 @@ export default function App() {
                   style={{ top: tops[i], width: p.width, height: p.height }}
                 >
                   <span className="page-label">{i + 1}</span>
+                  {searchOpen && searchMark?.page === i && (
+                    <PdfTextHighlight
+                      info={p}
+                      quads={searchMark.quads}
+                      search
+                    />
+                  )}
                   {textMode && pdfText.selection?.page === i && (
                     <PdfTextOverlay
                       handles={pdfText.handles}

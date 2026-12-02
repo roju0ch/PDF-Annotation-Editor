@@ -22,6 +22,12 @@ Die [Browser-Vorschau](https://roju0ch.github.io/PDF-Annotation-Editor/) zeigt d
 
 **Mehrere PDFs auf dem Desktop:** Unter Windows, macOS und Linux öffnen weitere PDFs aus dem Dateimanager in eigenen Fenstern. **Neues Fenster** im Ansichtsmenü erzeugt ein leeres Fenster. Auf dem Mac geht das auch über **Datei → Neues Fenster / ⌘N**. Dokument, Änderungen, Undo, Ansicht und Speicherziel gehören jeweils zum Fenster. **PDF öffnen** ersetzt das Dokument des aktuellen Fensters und fragt bei ungesicherten Änderungen nach. [Bedienung und Geräteprüfung](docs/MULTIPLE_WINDOWS.md).
 
+### PDF durchsuchen
+
+Die **Lupe** in der Werkzeugleiste oder **Strg+F** (auf dem Mac auch **Cmd+F**) öffnet das Suchfeld. Beim Tippen erscheinen Treffer mit Seitenzahl und Textausschnitt. Ein Klick oder **↓** und **↑** springt zur Fundstelle und hebt sie im PDF hervor. **Esc** schließt die Suche.
+
+Die Suche berücksichtigt den vorhandenen Seitentext unabhängig von Groß- und Kleinschreibung. Bildscans benötigen eine bereits vorhandene Textebene. Bei vielen Fundstellen lädt **Weitere Treffer laden** die nächste Gruppe.
+
 ### Vorhandenen PDF-Text kopieren
 
 1. **Text auswählen** in der Werkzeugleiste aktivieren. Mit der linken Maustaste über Zeichen oder mehrere Zeilen einer Seite ziehen. Ein Doppelklick wählt ein Wort. **Strg+A** bzw. **Cmd+A** wählt den Text der aktuellen Seite.
