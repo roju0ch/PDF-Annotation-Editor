@@ -560,6 +560,17 @@ footer .edit-status {
 .document-actions {
   margin-left: auto;
 }
+.document-controls {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.document-controls .view-toggle {
+  min-width: 0;
+}
+.view-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .direct-tools {
   margin-left: 8px;
   padding: 0 10px;
@@ -934,6 +945,105 @@ header .tool-button[aria-pressed="true"] {
   pointer-events: none;
   fill: #237be94d;
 }
+.pdf-search-highlight {
+  fill: #ffb300;
+  opacity: 0.48;
+}
+.pdf-search {
+  flex: 0 0 clamp(235px, 24vw, 330px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-right: 1px solid #ccd6d7;
+  background: #fbfdfc;
+  font-size: 13px;
+}
+.pdf-search input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #a9bcbb;
+  border-radius: 6px;
+  font-size: 16px;
+}
+.pdf-search-status {
+  margin: 0;
+  color: #435d63;
+  font-size: 12px;
+}
+.pdf-search-status:empty {
+  display: none;
+}
+.pdf-search ol {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.pdf-search li {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  border-bottom: 1px solid #d4ddde;
+  border-inline-start: 3px solid transparent;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pdf-search li:hover {
+  background: #eef5f4;
+}
+.pdf-search li[aria-selected="true"] {
+  border-inline-start-color: #176f65;
+  background: #dceee9;
+}
+.pdf-search-page {
+  font-size: 12px;
+  font-weight: 600;
+}
+.pdf-search mark {
+  background: #ffe397;
+  color: inherit;
+}
+header button[aria-controls="pdf-search"] {
+  color: #fff;
+  background: #176f65;
+}
+@media (max-width: 600px) {
+  .workspace:has(.pdf-search) {
+    flex-direction: column;
+  }
+  .pdf-search {
+    flex: 0 1 auto;
+    max-height: 45%;
+    padding: 6px 10px;
+    border-right: 0;
+    border-bottom: 1px solid #ccd6d7;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .pdf-search .menu-heading {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .pdf-search h2 {
+    display: none;
+  }
+  .pdf-search input {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .pdf-search > :is(.pdf-search-status, ol, button) {
+    grid-column: 1 / -1;
+  }
+  .pdf-search ol {
+    grid-row: 3;
+  }
+}
 [data-text-handle] {
   position: absolute;
   z-index: 3;
@@ -980,14 +1090,39 @@ dialog[aria-label="Text manuell kopieren"] textarea {
   margin-bottom: 0.6rem;
 }
 @media (max-width: 355px) {
+  header {
+    position: relative;
+    padding-inline: 0;
+    column-gap: 0;
+  }
+  .document-actions,
+  .document-controls {
+    gap: 0;
+  }
+  .document-controls {
+    padding-inline-end: 36px;
+  }
+  .document-controls .open {
+    flex-shrink: 0;
+  }
+  header .view-toggle {
+    min-width: 0;
+    padding-inline: 1px;
+  }
   .direct-tools button[aria-label="Text auswählen"] {
     position: absolute;
-    top: calc(4px + var(--app-safe-area-top));
-    left: calc(80px + var(--app-safe-area-left));
+    top: 4px;
+    right: calc(6 * 36px);
   }
 }
 
 @media (min-width: 769px) and (max-width: 820px) {
+  .open > span {
+    display: none;
+  }
+  .open {
+    width: 36px;
+  }
   .direct-tools {
     padding: 0 3px;
     margin-left: 0;

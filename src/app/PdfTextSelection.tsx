@@ -1,6 +1,38 @@
 import { useLayoutEffect, useRef } from "react";
+import type { Quad } from "mupdf";
 import type { PageInfo, TextSelection } from "../adapters/pdf/types";
 import { edge } from "../adapters/pdf/text";
+
+export function PdfTextHighlight({
+  info,
+  quads,
+  search = false,
+}: {
+  info: PageInfo;
+  quads: Quad[];
+  search?: boolean;
+}) {
+  return (
+    <svg
+      className={
+        search
+          ? "pdf-text-highlight pdf-search-highlight"
+          : "pdf-text-highlight"
+      }
+      width={info.width}
+      height={info.height}
+      viewBox={`${info.origin[0]} ${info.origin[1]} ${info.width} ${info.height}`}
+      aria-hidden="true"
+    >
+      {quads.map((q, i) => (
+        <polygon
+          key={i}
+          points={`${q[0]},${q[1]} ${q[2]},${q[3]} ${q[6]},${q[7]} ${q[4]},${q[5]}`}
+        />
+      ))}
+    </svg>
+  );
+}
 
 export function PdfTextOverlay({
   info,
@@ -17,20 +49,7 @@ export function PdfTextOverlay({
   if (!quads.length) return null;
   return (
     <>
-      <svg
-        className="pdf-text-highlight"
-        width={info.width}
-        height={info.height}
-        viewBox={`${info.origin[0]} ${info.origin[1]} ${info.width} ${info.height}`}
-        aria-hidden="true"
-      >
-        {quads.map((q, i) => (
-          <polygon
-            key={i}
-            points={`${q[0]},${q[1]} ${q[2]},${q[3]} ${q[6]},${q[7]} ${q[4]},${q[5]}`}
-          />
-        ))}
-      </svg>
+      <PdfTextHighlight info={info} quads={quads} />
       {handles &&
         ["start", "end"].map((handle) => {
           const end = handle === "end";

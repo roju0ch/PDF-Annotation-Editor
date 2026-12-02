@@ -24,14 +24,23 @@ export type TextSelection = {
   text: string;
   quads: Quad[];
 };
+export type TextMatch = {
+  start: number;
+  end: number;
+  before: string;
+  text: string;
+  after: string;
+};
+type TextPageRequest = { page: number; pageId: number; rotation: number };
 export type Payload =
-  | {
-      type: "select-text";
-      page: number;
-      pageId: number;
-      rotation: number;
-      query: TextQuery;
-    }
+  | ({ type: "select-text"; query: TextQuery } & TextPageRequest)
+  | ({
+      type: "search-text";
+      query: string;
+      offset: number;
+      limit: number;
+    } & TextPageRequest)
+  | ({ type: "locate-match"; start: number; end: number } & TextPageRequest)
   | { type: "open"; data: ArrayBuffer }
   | { type: "render"; page: number; scale: number; split?: boolean }
   | ({ type: "render-tile"; split?: boolean } & TileRequest)
@@ -49,6 +58,9 @@ export type Payload =
 export type Request = { id: number } & Payload;
 export type Reply = {
   textSelection?: TextSelection;
+  textMatches?: TextMatch[];
+  nextOffset?: number;
+  matchQuads?: Quad[];
   annotations?: Annotation[];
   editor?: EditorState;
   selected?: number | number[] | null;

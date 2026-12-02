@@ -1,5 +1,6 @@
 import { pageInfos } from "./pages";
 import { TileRasterizer } from "./raster";
+import { findTextMatches, searchBatchSize } from "./search";
 import { AnnotationEditor } from "./annotations";
 import * as mupdf from "mupdf";
 import type { Request, Reply, PageInfo } from "./types";
@@ -39,12 +40,37 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
         pages,
         editor: editor!.state(),
       } satisfies Reply);
-    } else if (r.type === "select-text") {
+    } else if (
+      r.type === "select-text" ||
+      r.type === "search-text" ||
+      r.type === "locate-match"
+    ) {
       if (!doc?.hasPermission("copy"))
-        throw new Error("Diese PDF erlaubt das Kopieren von Text nicht.");
+        throw new Error(
+          r.type === "select-text"
+            ? "Diese PDF erlaubt das Kopieren von Text nicht."
+            : "Diese PDF erlaubt das Auslesen des Texts für die Suche nicht.",
+        );
       const info = pages[r.page];
       if (!rasterizer || info?.id !== r.pageId || info.rotation !== r.rotation)
         self.postMessage({ id: r.id, stale: true } satisfies Reply);
+      else if (r.type === "search-text")
+        self.postMessage({
+          id: r.id,
+          ...findTextMatches(
+            rasterizer.searchableText(r.page, info),
+            r.query,
+            r.offset,
+            Math.min(r.limit, searchBatchSize),
+          ),
+        } satisfies Reply);
+      else if (r.type === "locate-match")
+        self.postMessage({
+          id: r.id,
+          matchQuads: rasterizer
+            .pageText(r.page, info)
+            .locateMatch(r.start, r.end),
+        } satisfies Reply);
       else
         self.postMessage({
           id: r.id,

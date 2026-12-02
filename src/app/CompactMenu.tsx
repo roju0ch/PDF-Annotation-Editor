@@ -47,6 +47,7 @@ export function useMenuKeyboard(onEscape: (event: KeyboardEvent) => boolean) {
   }, [onEscape]);
 }
 const paths = {
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
   pages: "M8 3h12v15H8V3ZM4 7v14h12",
   textSelect: "M4 5h12v3M4 8V5m6 0v14m-4 0h8m3-7 2 1 2-1m-2 1v7m-2 1 2-1 2 1",
   select: "m4 3 6 18 3-8 8-3L4 3Z",
