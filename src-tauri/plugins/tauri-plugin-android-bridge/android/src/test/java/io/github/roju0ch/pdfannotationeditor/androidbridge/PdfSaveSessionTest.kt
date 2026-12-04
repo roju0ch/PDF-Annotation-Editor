@@ -65,6 +65,20 @@ class PdfSaveSessionTest {
     }
 
     @Test
+    fun printDescriptorSurvivesStagingCleanupAndCanBeReadAgain() {
+        val source = session.takeForPrint(upload(PDF))
+        source.input.use {
+            assertPrivateCacheEmpty()
+            val next = upload(PDF)
+            assertArrayEquals(PDF, it.readBytes())
+            it.channel.position(0)
+            assertArrayEquals(PDF, it.readBytes())
+            session.abort(next)
+        }
+        assertEquals(0, provider.writeOpens)
+    }
+
+    @Test
     fun aSuggestedNameCannotBecomeAnAppPrivateFilePath() {
         val token = session.begin("../../secret\\path\u0000\nPlan.pdf", PDF.size)
         session.append(token, 0, encoded(PDF))

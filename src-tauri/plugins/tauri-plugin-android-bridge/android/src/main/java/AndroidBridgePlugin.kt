@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.print.PrintManager
 import android.provider.DocumentsContract
 import android.content.Context
 import android.content.ActivityNotFoundException
@@ -49,6 +50,12 @@ class AppendPdfSaveArgs {
 class PdfSaveTokenArgs {
     var token: String = ""
     var initialUri: String? = null
+}
+
+@InvokeArg
+class PdfPrintArgs {
+    var token: String = ""
+    var pageCount: Int = 0
 }
 
 @InvokeArg
@@ -198,6 +205,25 @@ class AndroidBridgePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(AppendPdfSaveArgs::class.java)
         val received = pdfSaves.append(args.token, args.offset, args.base64)
         invoke.resolve(JSObject().apply { put("received", received) })
+    }
+
+    @Command
+    fun printPdf(invoke: Invoke) = saveTask(invoke) {
+        val args = invoke.parseArgs(PdfPrintArgs::class.java)
+        if (args.pageCount !in 1..2000) throw PdfSaveException("invalid", "Ungültige Seitenzahl für den Druck.")
+        val source = pdfSaves.takeForPrint(args.token)
+        activity.runOnUiThread {
+            val adapter = PdfPrintAdapter(source, args.pageCount)
+            try {
+                check(!destroyed.get() && !activity.isFinishing && !activity.isDestroyed)
+                val manager = activity.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                checkNotNull(manager.print(source.name, adapter, null))
+                invoke.resolve(JSObject().apply { put("status", "dialog-opened") })
+            } catch (_: Exception) {
+                adapter.onFinish()
+                invoke.reject("Der Android-Druckdialog konnte nicht geöffnet werden.", "unavailable")
+            }
+        }
     }
 
     @Command

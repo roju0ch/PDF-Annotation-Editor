@@ -3,6 +3,7 @@ fn main() {
         "begin_pdf_save",
         "append_pdf_save",
         "finish_pdf_save",
+        "print_pdf",
         "abort_pdf_save",
     ])
     .ios_path("ios")

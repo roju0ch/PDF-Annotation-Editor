@@ -14,7 +14,7 @@ type Result<T> = std::result::Result<T, storage::SaveError>;
 struct Backend {
     // Staging handles are dropped before their private cache directory.
     sessions: storage::Sessions,
-    _cache: CacheInstance,
+    cache: Arc<CacheInstance>,
 }
 
 #[derive(Default)]
@@ -22,6 +22,12 @@ struct Owner {
     closed: AtomicBool,
     location: Mutex<Option<(String, PathBuf)>>,
     backend: Mutex<Option<Backend>>,
+}
+
+pub struct PrintDocument {
+    pub file: storage::PrintFile,
+    // Keep the private cache alive until the print consumer releases the file.
+    _cache: Arc<CacheInstance>,
 }
 
 /// A handle is tied to one actual window lifetime, not merely its label. Keeping
@@ -57,12 +63,12 @@ impl WindowSave {
         }
     }
 
-    fn with<T>(&self, task: impl FnOnce(&mut storage::Sessions) -> Result<T>) -> Result<T> {
+    fn with<T>(&self, task: impl FnOnce(&mut Backend) -> Result<T>) -> Result<T> {
         self.require_open()?;
         let mut guard = self.0.backend.lock().map_err(|_| storage::unavailable())?;
         self.require_open()?;
         let backend = guard.as_mut().ok_or_else(storage::invalid)?;
-        task(&mut backend.sessions)
+        task(backend)
     }
 
     pub fn begin(&self, root: &Path, file_name: String, byte_length: usize) -> Result<String> {
@@ -74,7 +80,7 @@ impl WindowSave {
             let sessions = storage::Sessions::new(cache.directory().join("uploads"))?;
             *guard = Some(Backend {
                 sessions,
-                _cache: cache,
+                cache: Arc::new(cache),
             });
         }
         // Destroy can retire ownership without blocking the UI on cache I/O.
@@ -90,16 +96,25 @@ impl WindowSave {
     }
 
     pub fn append(&self, token: &str, offset: usize, bytes: &[u8]) -> Result<usize> {
-        self.with(|sessions| sessions.append(token, offset, bytes))
+        self.with(|backend| backend.sessions.append(token, offset, bytes))
     }
 
     pub fn prepare(&self, token: &str) -> Result<String> {
-        self.with(|sessions| sessions.prepare(token))
+        self.with(|backend| backend.sessions.prepare(token))
+    }
+
+    pub fn take_print(&self, token: &str) -> Result<PrintDocument> {
+        self.with(|backend| {
+            Ok(PrintDocument {
+                file: backend.sessions.take_print(token)?,
+                _cache: backend.cache.clone(),
+            })
+        })
     }
 
     pub fn finish(&self, token: &str, target: Option<&Path>) -> Result<Option<String>> {
-        self.with(|sessions| {
-            let result = sessions.finish(token, target)?;
+        self.with(|backend| {
+            let result = backend.sessions.finish(token, target)?;
             if let (Some(_), Some(path)) = (&result, target) {
                 self.remember_location(token.to_owned(), path);
             }
@@ -108,7 +123,7 @@ impl WindowSave {
     }
 
     pub fn abort(&self, token: &str) -> Result<()> {
-        self.with(|sessions| sessions.abort(token))
+        self.with(|backend| backend.sessions.abort(token))
     }
 
     /// Fast retirement runs in the native Destroyed event, before asynchronous

@@ -390,6 +390,35 @@ async fn finish_pdf_save<R: Runtime>(
     Ok(result)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PrintArgs {
+    token: String,
+    page_count: usize,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PrintResult {
+    status: String,
+}
+
+#[tauri::command]
+async fn print_pdf<R: Runtime>(
+    app: AppHandle<R>,
+    token: String,
+    page_count: usize,
+) -> Result<PrintResult, PdfSaveError> {
+    require_pdf_token(&token)?;
+    if !(1..=2000).contains(&page_count) {
+        return Err(PdfSaveError::invalid("Ungültige Seitenzahl für den Druck."));
+    }
+    app.state::<AndroidBridge<R>>()
+        .0
+        .run_mobile_plugin_async("printPdf", PrintArgs { token, page_count })
+        .await
+        .map_err(Into::into)
+}
+
 #[tauri::command]
 async fn abort_pdf_save<R: Runtime>(app: AppHandle<R>, token: String) -> Result<(), PdfSaveError> {
     require_pdf_token(&token)?;
@@ -409,6 +438,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             begin_pdf_save,
             append_pdf_save,
             finish_pdf_save,
+            print_pdf,
             abort_pdf_save
         ])
         .setup(|app, api| {

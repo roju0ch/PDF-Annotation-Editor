@@ -151,6 +151,7 @@ export class AnnotationEditor {
       dirty: (this.history[j.position] ?? 0) !== this.saved,
       canUndo: this.doc.canUndo(),
       canRedo: this.doc.canRedo(),
+      canPrint: this.doc.hasPermission("print"),
       readOnly: this.readOnly,
       pageReadOnly: this.readOnly ?? pageEditingReason(this.doc),
     };
@@ -833,6 +834,15 @@ export class AnnotationEditor {
     } finally {
       while (this.doc.getJournal().position > position) this.doc.undo();
     }
+  }
+  printCopy(): Uint8Array<ArrayBuffer> {
+    if (!this.doc.hasPermission("print"))
+      throw new Error("Diese PDF erlaubt das Drucken nicht.");
+    // A confirmed save can be clean with edits still in the journal. Only
+    // position zero is the original, including for signed or read-only PDFs.
+    return this.doc.getJournal().position === 0
+      ? this.original.slice()
+      : this.export();
   }
   export(): Uint8Array<ArrayBuffer> {
     if (this.readOnly) throw new Error(this.readOnly);

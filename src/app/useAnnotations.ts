@@ -4,6 +4,7 @@ import {
   readFreeTextStyle,
   type FreeTextStyle,
 } from "../core/annotations/textPreferences";
+import { printPdf, type PrintStatus } from "../adapters/platform/printPdf";
 import { readClipboardImage } from "../adapters/platform/clipboard";
 import {
   usesNativeSave,
@@ -66,6 +67,7 @@ const empty: EditorState = {
   dirty: false,
   canUndo: false,
   canRedo: false,
+  canPrint: false,
   readOnly: null,
 };
 export type AnnotationContext = {
@@ -410,6 +412,60 @@ export function useAnnotations(
       }
     }
   }
+  const print = useCallback(async () => {
+    const c = client.current;
+    if (
+      !c ||
+      lock.current ||
+      !current.current.state.canPrint ||
+      current.current.formDirty ||
+      draftRef.current ||
+      freeTextRef.current ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    const token = epoch.current;
+    lock.current = true;
+    setBusy(true);
+    setNotice("");
+    onError("");
+    document
+      .querySelectorAll<HTMLElement>(".compact-menu:popover-open")
+      .forEach((menu) => menu.hidePopover());
+    try {
+      const status = await printPdf(
+        async () => {
+          const reply = await c.request({ type: "print-copy" });
+          if (!reply.bytes || client.current !== c || token !== epoch.current)
+            throw new Error("Der Druckvorgang wurde unterbrochen.");
+          return reply.bytes;
+        },
+        file.fileName,
+        current.current.layout.pages.length,
+      );
+      const messages: Record<PrintStatus, string> = {
+        preview: "Druckkopie geöffnet. In der PDF-Ansicht „Drucken“ wählen.",
+        "download-started":
+          "Download der Druckkopie gestartet. Die Datei in einem PDF-Programm öffnen und drucken.",
+        "dialog-opened": "Druckdialog geöffnet.",
+        submitted: "Druckauftrag übergeben.",
+        cancelled: "Drucken abgebrochen.",
+      };
+      if (token === epoch.current) setNotice(messages[status]);
+    } catch (error) {
+      if (token === epoch.current)
+        onError(
+          error instanceof Error
+            ? error.message
+            : "Die PDF konnte nicht gedruckt werden.",
+        );
+    } finally {
+      if (token === epoch.current) {
+        lock.current = false;
+        setBusy(false);
+      }
+    }
+  }, [client, file.fileName, onError]);
   const save = useCallback(
     async (options?: SaveOptions) => {
       const c = client.current;
@@ -1023,6 +1079,17 @@ export function useAnnotations(
     };
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "p" &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.isComposing
+      ) {
+        e.preventDefault();
+        if (!e.repeat) void print();
+        return;
+      }
       if (freeTextRef.current) {
         // Keep native textarea editing/clipboard/undo intact; never export the
         // underlying PDF or run annotation shortcuts from inside this dialog.
@@ -1095,7 +1162,7 @@ export function useAnnotations(
       window.removeEventListener("keyup", keyup);
       window.removeEventListener("paste", nativePaste);
     };
-  }, [client, deleteSelection, edit, save, onError]);
+  }, [client, deleteSelection, edit, print, save, onError]);
   function locatePagePoint(p: Point, forcedPage?: number, clamp = true) {
     const { view, pages, tops, continuous, page } = current.current.layout,
       w = toWorld(p, view);
@@ -1443,6 +1510,7 @@ export function useAnnotations(
     reset,
     edit,
     save,
+    print,
     gesture: {
       tool,
       openContext,

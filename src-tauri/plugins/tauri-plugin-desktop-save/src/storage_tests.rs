@@ -297,3 +297,23 @@ fn startup_cleanup_only_removes_owned_regular_staging_files() {
     drop(sessions);
     assert_eq!(fs::read(cache.join("unrelated.txt")).unwrap(), b"not ours");
 }
+
+#[test]
+fn print_file_survives_the_next_upload_and_is_removed_when_released() {
+    let dir = TestDirectory::new();
+    let mut sessions = Sessions::new(dir.cache()).unwrap();
+    let bytes = pdf(47);
+    sessions
+        .begin(TOKEN.into(), "Plan.pdf".into(), bytes.len())
+        .unwrap();
+    sessions.append(TOKEN, 0, &bytes).unwrap();
+    assert!(sessions.take_print(OTHER).is_err());
+    let print = sessions.take_print(TOKEN).unwrap();
+    assert_eq!(print.name, "Plan.pdf");
+    stage(&mut sessions, OTHER, &pdf(52));
+    let path = print.path().to_owned();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    drop(print);
+    assert!(!path.exists());
+    assert!(sessions.finish(OTHER, None).unwrap().is_none());
+}

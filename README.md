@@ -22,6 +22,12 @@ Die [Browser-Vorschau](https://roju0ch.github.io/PDF-Annotation-Editor/) zeigt d
 
 **Mehrere PDFs auf dem Desktop:** Unter Windows, macOS und Linux öffnen weitere PDFs aus dem Dateimanager in eigenen Fenstern. **Neues Fenster** im Ansichtsmenü erzeugt ein leeres Fenster. Auf dem Mac geht das auch über **Datei → Neues Fenster / ⌘N**. Dokument, Änderungen, Undo, Ansicht und Speicherziel gehören jeweils zum Fenster. **PDF öffnen** ersetzt das Dokument des aktuellen Fensters und fragt bei ungesicherten Änderungen nach. [Bedienung und Geräteprüfung](docs/MULTIPLE_WINDOWS.md).
 
+### Dokument drucken
+
+Im Menü **Ansicht und Navigation** (Seitenzahl und Zoom) **Dokument drucken …** wählen oder **Strg+P** bzw. **⌘P** drücken. Die Druckkopie enthält die aktuelle Seitenreihenfolge, Drehungen und druckbaren Annotationen einschließlich ungesicherter Änderungen. Offene Text- oder Eigenschaftsentwürfe zuerst übernehmen oder verwerfen. Bei schreibgeschützten PDFs entscheidet die Druckberechtigung des Dokuments.
+
+Im Browser öffnet sich die PDF in einem eigenen Tab. Dort über das Druckersymbol drucken. Browser ohne PDF-Ansicht laden die Druckkopie zum Öffnen in einem PDF-Programm herunter. Die installierten Apps nutzen den Systemdruckdialog über PDFKit auf dem Mac, WebView2 unter Windows, das XDG-Druckportal unter Linux, AirPrint auf dem iPad und den Android-Druckdienst. Unter Windows lässt sich aus der geöffneten Druckansicht erneut drucken. Für maßstäbliche Pläne das passende Papierformat und **100 % / Tatsächliche Größe** im Druckdialog wählen. Die verfügbaren Papierformate und Skalierungsoptionen hängen vom Druckdienst und Gerät ab.
+
 ### PDF durchsuchen
 
 Die **Lupe** in der Werkzeugleiste oder **Strg+F** (auf dem Mac auch **Cmd+F**) öffnet das Suchfeld. Beim Tippen erscheinen Treffer mit Seitenzahl und Textausschnitt. Ein Klick oder **↓** und **↑** springt zur Fundstelle und hebt sie im PDF hervor. **Esc** schließt die Suche.

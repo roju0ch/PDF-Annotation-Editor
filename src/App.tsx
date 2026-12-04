@@ -1283,6 +1283,25 @@ export default function App() {
             Mit Finger zeichnen
           </label>
         )}
+        <button
+          aria-keyshortcuts="Control+p Meta+p"
+          title={
+            ready && !annotation.state.canPrint
+              ? "Diese PDF erlaubt das Drucken nicht."
+              : "Dokument drucken (Strg/Cmd+P)"
+          }
+          disabled={
+            !ready ||
+            loading ||
+            annotation.busy ||
+            annotation.formDirty ||
+            !!annotation.draft ||
+            !annotation.state.canPrint
+          }
+          onClick={() => void annotation.print()}
+        >
+          Dokument drucken …
+        </button>
         {ios && ready && (
           <button
             disabled={annotation.busy}

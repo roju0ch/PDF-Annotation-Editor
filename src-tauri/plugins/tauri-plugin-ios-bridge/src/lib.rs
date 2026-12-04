@@ -220,6 +220,29 @@ struct AbortSave {
     token: String,
 }
 
+#[derive(Deserialize, Serialize)]
+struct PrintResult {
+    status: String,
+}
+
+#[tauri::command]
+async fn print_pdf<R: Runtime>(app: AppHandle<R>, token: String) -> Result<PrintResult, String> {
+    if !valid_id(&token) {
+        return Err(INVALID.into());
+    }
+    app.state::<IosBridge<R>>()
+        .0
+        .run_mobile_plugin_async("printPdf", AbortSave { token })
+        .await
+        .map_err(|error| {
+            match error {
+                PluginInvokeError::InvokeRejected(response) => response.message,
+                _ => None,
+            }
+            .unwrap_or_else(|| "Der AirPrint-Dialog konnte nicht geöffnet werden.".into())
+        })
+}
+
 #[tauri::command]
 async fn abort_pdf_save<R: Runtime>(app: AppHandle<R>, token: String) -> Result<(), String> {
     if !valid_id(&token) {
@@ -243,7 +266,7 @@ fn save_error(error: PluginInvokeError) -> String {
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("ios-bridge")
         .js_init_script("Object.defineProperty(window, '__PDF_IOS_APP__', { value: true, writable: false, configurable: false });")
-        .invoke_handler(tauri::generate_handler![begin_pdf_save, append_pdf_save, finish_pdf_save, abort_pdf_save])
+        .invoke_handler(tauri::generate_handler![begin_pdf_save, append_pdf_save, finish_pdf_save, print_pdf, abort_pdf_save])
         .setup(|app, api| {
             let handle = api.register_ios_plugin(init_plugin_ios_bridge)?;
             app.manage(IosBridge(handle));

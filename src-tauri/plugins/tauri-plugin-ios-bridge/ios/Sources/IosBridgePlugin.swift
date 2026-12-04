@@ -211,6 +211,55 @@ final class IosBridgePlugin: Plugin {
         }
     }
 
+    @objc public func printPdf(_ invoke: Invoke) {
+        io.async {
+            do {
+                let args = try invoke.parseArgs(TokenArgs.self)
+                guard let save = self.save, save.id == args.token, !self.finishing else { throw PdfSaveError.invalid }
+                _ = try save.seal()
+                let staged = try save.exportFile(named: save.suggestedName)
+                self.finishing = true
+                self.uploadExpiry?.cancel()
+                DispatchQueue.main.async { self.presentPrint(invoke, token: args.token, file: staged) }
+            } catch { self.reject(invoke, error) }
+        }
+    }
+
+    @MainActor
+    private func presentPrint(_ invoke: Invoke, token: UUID, file: URL) {
+        let failed = {
+            self.io.async {
+                guard self.save?.id == token else { return }
+                self.clearSave()
+                invoke.reject("Der AirPrint-Dialog konnte die PDF nicht öffnen.")
+            }
+        }
+        guard let view = presenter?.view, UIPrintInteractionController.isPrintingAvailable,
+              UIPrintInteractionController.canPrint(file) else { failed(); return }
+        let controller = UIPrintInteractionController.shared
+        let info = UIPrintInfo(dictionary: nil)
+        info.jobName = file.lastPathComponent
+        info.outputType = .general
+        controller.printInfo = info
+        controller.printingItem = file
+        let completed: UIPrintInteractionController.CompletionHandler = { controller, submitted, error in
+            controller.printingItem = nil
+            if error != nil { failed() }
+            else { self.complete(invoke, token: token, status: submitted ? "submitted" : "cancelled") }
+        }
+        let shown: Bool
+        if view.traitCollection.userInterfaceIdiom == .pad {
+            let anchor = CGRect(x: view.bounds.midX, y: view.safeAreaInsets.top, width: 1, height: 1)
+            shown = controller.present(from: anchor, in: view, animated: true, completionHandler: completed)
+        } else {
+            shown = controller.present(animated: true, completionHandler: completed)
+        }
+        if !shown {
+            controller.printingItem = nil
+            failed()
+        }
+    }
+
     @MainActor
     private func presentSave(
         _ invoke: Invoke, token: UUID, staged: URL, expected: PdfFingerprint, original: Original?, replace: Bool
