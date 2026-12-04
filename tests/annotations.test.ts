@@ -610,6 +610,39 @@ it("prints the current native page tree and printable annotations independently 
   }
 });
 
+it("prints accepted PDFs with bytes preceding the PDF header before and after editing", () => {
+  const pdf = input();
+  const prefix = Uint8Array.of(0xef, 0xbb, 0xbf, 13, 10);
+  const bytes = new Uint8Array(prefix.length + pdf.length);
+  bytes.set(prefix);
+  bytes.set(pdf, prefix.length);
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    const editor = new AnnotationEditor(doc, bytes);
+    expect(doc.wasRepaired()).toBe(false);
+    expect(editor.printCopy()).toEqual(pdf);
+    create(editor, "FreeText");
+    const copy = new mupdf.PDFDocument(editor.printCopy());
+    try {
+      const page = copy.loadPage(0);
+      try {
+        expect(copy.wasRepaired()).toBe(false);
+        expect(page.getAnnotations().map((a) => a.getContents())).toContain(
+          "Test FreeText",
+        );
+      } finally {
+        page.destroy();
+      }
+    } finally {
+      copy.destroy();
+    }
+    expect(bytes.slice(0, prefix.length)).toEqual(prefix);
+    expect(editor.state().dirty).toBe(true);
+  } finally {
+    doc.destroy();
+  }
+});
+
 it.each([0, 4])(
   "checks print permission %i separately from edit rights",
   (permissions) => {
