@@ -21,6 +21,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - run: node scripts/fixtures.mjs
       - run: npx playwright install webkit
       - run: npm run test:e2e -- tests/e2e/macos-retina.spec.ts tests/e2e/pdf-search.spec.ts tests/e2e/print.spec.ts
         env:
