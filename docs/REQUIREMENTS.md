@@ -16,7 +16,8 @@ Ein schneller, einfacher, vollständig lokal nutzbarer PDF-Viewer und Annotation
 - Browser-Vorschau via GitHub Pages, wenn sie für den Entwicklungsstand sicher und technisch praktikabel ist. GitHub Pages muss ggf. einmalig manuell aktiviert werden.
 
 ## 3. Ansichten / Navigation
-- Jedes neu geöffnete Dokument startet in der fortlaufenden Ansicht mit eingepasster erster Seite. Die Einzelblattansicht bleibt auswählbar.
+- Jedes neu geöffnete Dokument startet in der fortlaufenden Ansicht. Auf dem Desktop wird die erste Seite auf die Breite der PDF-Arbeitsfläche eingepasst, auf Mobilgeräten die ganze Seite. Die Einzelblattansicht bleibt auswählbar.
+- Neue Desktopfenster nutzen beim Öffnen mindestens die halbe Breite und Höhe ihres Bildschirms, soweit dessen Arbeitsbereich das zulässt. Beim Größenwechsel skaliert der Inhalt mit und berücksichtigt den manuell gewählten Zoom.
 - Seitenwechsel, aktuelle Seitenzahl, Gesamtseitenzahl, Zoomfaktor, Fit Page und Fit Width.
 - Mausrad scrollt vertikal beziehungsweise horizontal, abhängig von der Radbewegung. Strg (Ctrl) + Mausrad zoomt am Mauszeiger.
 - Mittlere Maustaste: Pan zu jeder Zeit, unabhängig vom Werkzeug.

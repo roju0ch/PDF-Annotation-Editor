@@ -8,7 +8,7 @@ use super::{
 use std::collections::{BTreeMap, VecDeque};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{PhysicalSize, WebviewUrl, WebviewWindowBuilder, Window};
 
 #[cfg(target_os = "macos")]
 const NEW_WINDOW: &str = "pdf-new-window";
@@ -275,6 +275,54 @@ fn focus<R: Runtime>(app: &AppHandle<R>, label: &str) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+fn opening_dimension(inner: u32, outer: u32, display: u32, work_area: u32) -> u32 {
+    let frame = outer.saturating_sub(inner);
+    inner
+        .max(display.div_ceil(2))
+        .min(work_area.saturating_sub(frame))
+        .max(1)
+}
+
+/// Runs once for both the configured main window and new document windows.
+/// Tauri reports all four sizes in physical pixels, including on HiDPI displays.
+pub(super) fn size_on_open<R: Runtime>(window: Window<R>) {
+    let Some(monitor) = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+    else {
+        return;
+    };
+    let (Ok(inner), Ok(outer)) = (window.inner_size(), window.outer_size()) else {
+        return;
+    };
+    let display = monitor.size();
+    let work = monitor.work_area().size;
+    if work.width == 0 || work.height == 0 {
+        return;
+    }
+    let size = PhysicalSize::new(
+        opening_dimension(inner.width, outer.width, display.width, work.width),
+        opening_dimension(inner.height, outer.height, display.height, work.height),
+    );
+    if size != inner {
+        let _ = window.set_size(size);
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::opening_dimension;
+
+    #[test]
+    fn grows_on_large_screens_and_reserves_space_for_desktop_and_window_chrome() {
+        assert_eq!(opening_dimension(1280, 1296, 3841, 3841), 1921);
+        assert_eq!(opening_dimension(2560, 2592, 3840, 3840), 2560);
+        assert_eq!(opening_dimension(850, 882, 768, 728), 696);
     }
 }
 

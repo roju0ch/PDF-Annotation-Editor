@@ -5,6 +5,7 @@ import {
 } from "./app/PdfTextSelection";
 import { PdfSearchPanel, type SearchMark } from "./app/PdfSearchPanel";
 import { usePdfText } from "./app/usePdfText";
+import { usePdfViewport } from "./app/usePdfViewport";
 import { safeViewport } from "./adapters/platform/safeArea";
 import { useAnnotationRaster } from "./app/useAnnotationRaster";
 import type { SurfaceMap } from "./app/rasterSurfaces";
@@ -59,7 +60,6 @@ import {
 } from "./adapters/platform/pdfWindows";
 import type { PageInfo } from "./adapters/pdf/types";
 import {
-  fit,
   scrollAxis,
   scrollLimits,
   toWorld,
@@ -69,7 +69,6 @@ import {
   type View,
 } from "./core/viewport";
 import "./style.css";
-const initial: View = { x: 24, y: 24, scale: 1 };
 function inputTarget(target: EventTarget | null) {
   return (
     target instanceof HTMLElement &&
@@ -132,6 +131,13 @@ export default function App() {
     fileInput = useRef<HTMLInputElement>(null),
     client = useRef<PdfClient | null>(null),
     generation = useRef(0);
+  const desktopView =
+    multipleWindows ||
+    (!isTauri() && window.matchMedia("(pointer: fine)").matches);
+  const { box, view, updateView, fitSheet } = usePdfViewport(
+    stage,
+    desktopView,
+  );
   const opening = useRef(false),
     openSequence = useRef(0),
     openingClient = useRef<PdfClient | null>(null);
@@ -151,12 +157,11 @@ export default function App() {
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false);
   const [page, setPage] = useState(0),
-    [continuous, setContinuous] = useState(true),
-    [view, setView] = useState<View>(initial);
+    [continuous, setContinuous] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMark, setSearchMark] = useState<SearchMark | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
-  const [settledView, setSettledView] = useState<View>(initial);
+  const [settledView, setSettledView] = useState(view);
   const [macPixelRatio, setMacPixelRatio] = useState(
     () => window.devicePixelRatio || 1,
   );
@@ -177,7 +182,6 @@ export default function App() {
     );
     return () => window.clearTimeout(timer);
   }, [moving, view]);
-  const [box, setBox] = useState<Point>({ x: 800, y: 600 });
   const [rendering, setRendering] = useState(false);
   const offsets = useMemo(() => {
     let y = 0;
@@ -211,28 +215,30 @@ export default function App() {
   const invalidate = useCallback((structural = false) => {
     if (structural) setContentRevision((v) => v + 1);
   }, []);
-  const pageContext = useRef({ pages, page, continuous, box });
+  const pageContext = useRef({ pages, page, continuous });
   useEffect(() => {
-    pageContext.current = { pages, page, continuous, box };
-  }, [pages, page, continuous, box]);
-  const pagesChanged = useCallback((next: PageInfo[], focusPage?: number) => {
-    const cur = pageContext.current;
-    const positions = new Map(next.map((p, i) => [p.id, i]));
-    // Keep the current page, or its first surviving successor after deletion.
-    const successor = cur.pages
-      .slice(cur.page)
-      .find((p) => positions.has(p.id));
-    const index =
-      focusPage ?? (successor ? positions.get(successor.id)! : next.length - 1);
-    setPages(next);
-    setPage(index);
-    const fitted = fit(next[index].width, next[index].height, cur.box);
-    if (cur.continuous)
-      fitted.y -=
-        next.slice(0, index).reduce((sum, p) => sum + p.height + 24, 0) *
-        fitted.scale;
-    setView(fitted);
-  }, []);
+    pageContext.current = { pages, page, continuous };
+  }, [pages, page, continuous]);
+  const pagesChanged = useCallback(
+    (next: PageInfo[], focusPage?: number) => {
+      const cur = pageContext.current;
+      const positions = new Map(next.map((p, i) => [p.id, i]));
+      // Keep the current page, or its first surviving successor after deletion.
+      const successor = cur.pages
+        .slice(cur.page)
+        .find((p) => positions.has(p.id));
+      const index =
+        focusPage ??
+        (successor ? positions.get(successor.id)! : next.length - 1);
+      setPages(next);
+      setPage(index);
+      const top = cur.continuous
+        ? next.slice(0, index).reduce((sum, p) => sum + p.height + 24, 0)
+        : 0;
+      fitSheet(next[index], top);
+    },
+    [fitSheet],
+  );
   const name = fileInfo.fileName;
   const annotation = useAnnotations(
     client,
@@ -299,7 +305,7 @@ export default function App() {
         }
       }
       setPage(mark.page);
-      setView(({ scale }) => {
+      updateView(({ scale }) => {
         const fits =
           (right - left) * scale <= box.x && (bottom - top) * scale <= box.y;
         const first = mark.quads[0];
@@ -312,7 +318,7 @@ export default function App() {
         return { scale, x: box.x / 2 - x * scale, y: box.y / 2 - y * scale };
       });
     },
-    [box, pages, tops],
+    [box, pages, tops, updateView],
   );
   const pdfText = usePdfText(
     textMode,
@@ -385,17 +391,11 @@ export default function App() {
   useEffect(() => {
     current.current = { box, pages, scrollLayout };
   }, [box, pages, scrollLayout]);
-  const updateView = useCallback((fn: (v: View) => View) => {
-    setView(fn);
-  }, []);
   const fitPage = useCallback(
-    (i: number, width = false, mode = continuous) => {
-      if (!pages[i]) return;
-      const next = fit(pages[i].width, pages[i].height, box, width);
-      next.y -= (mode ? offsets[i] : 0) * next.scale;
-      updateView(() => next);
+    (i: number, width?: boolean, mode = continuous) => {
+      if (pages[i]) fitSheet(pages[i], mode ? offsets[i] : 0, width);
     },
-    [pages, box, offsets, continuous, updateView],
+    [pages, offsets, continuous, fitSheet],
   );
   const navigate = (i: number) => {
     setPage(i);
@@ -472,14 +472,6 @@ export default function App() {
     }
     e.preventDefault();
   };
-  useEffect(() => {
-    const el = stage.current!;
-    const observer = new ResizeObserver(([entry]) =>
-      setBox({ x: entry.contentRect.width, y: entry.contentRect.height }),
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
   useEffect(
     () => () => {
       generation.current++;
@@ -1072,12 +1064,10 @@ export default function App() {
       setRendering(false);
       // The search panel closes with the previous document. Fit to the whole workspace.
       const workspace = stage.current!.parentElement!;
-      updateView(() =>
-        fit(infos[0].width, infos[0].height, {
-          x: workspace.clientWidth,
-          y: workspace.clientHeight,
-        }),
-      );
+      fitSheet(infos[0], 0, desktopView, {
+        x: workspace.clientWidth,
+        y: workspace.clientHeight,
+      });
       if (
         (document.activeElement === document.body ||
           document.activeElement === fileInput.current ||
@@ -1391,7 +1381,7 @@ export default function App() {
           </button>
         </div>
         <div className="menu-row">
-          <button disabled={!ready} onClick={() => fitPage(page)}>
+          <button disabled={!ready} onClick={() => fitPage(page, false)}>
             Seite einpassen
           </button>
           <button disabled={!ready} onClick={() => fitPage(page, true)}>
@@ -1407,7 +1397,7 @@ export default function App() {
             onChange={(e) => {
               const mode = e.target.value === "continuous";
               setContinuous(mode);
-              fitPage(page, false, mode);
+              fitPage(page, undefined, mode);
             }}
           >
             <option value="continuous">Fortlaufend</option>

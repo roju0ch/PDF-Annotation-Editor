@@ -48,6 +48,7 @@ pub fn record<R: Runtime>(
     labels.sort();
     let mut visible = Vec::new();
     let mut titles = serde_json::Map::new();
+    let mut sizes = serde_json::Map::new();
     for label in &labels {
         if let Some(window) = windows.get(label) {
             if window.is_visible().unwrap_or(false) {
@@ -55,6 +56,13 @@ pub fn record<R: Runtime>(
             }
             if let Ok(title) = window.title() {
                 titles.insert(label.clone(), title.into());
+            }
+            if let (Ok(outer), Ok(Some(monitor))) = (window.outer_size(), window.current_monitor()) {
+                sizes.insert(label.clone(), serde_json::json!({
+                    "window": outer,
+                    "display": monitor.size(),
+                    "workArea": monitor.work_area().size,
+                }));
             }
         }
     }
@@ -93,6 +101,7 @@ pub fn record<R: Runtime>(
     object.insert("actualWindowLabels".into(), labels.into());
     object.insert("visibleWindowLabels".into(), visible.into());
     object.insert("windowTitles".into(), titles.into());
+    object.insert("windowSizes".into(), sizes.into());
     let Ok(bytes) = serde_json::to_vec_pretty(&value) else {
         return titles_settled;
     };

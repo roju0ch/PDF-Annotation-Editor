@@ -222,6 +222,12 @@ def run(app):
             second_window = ready(warm, second.name, 1)[0]
             if first_window["label"] != first_label or first_label == second_window["label"]:
                 raise RuntimeError("The second PDF replaced or reused the first document window")
+            for label in [first_label, second_window["label"]]:
+                sizes = warm["windowSizes"][label]
+                for axis in ("width", "height"):
+                    minimum = min(sizes["display"][axis] / 2, sizes["workArea"][axis])
+                    if sizes["window"][axis] + 1 < minimum:
+                        raise RuntimeError(f"Initial {axis} too small for {label}: {sizes}")
             delivery = "LaunchServices" if mac else "single-instance argv handoff"
             print(
                 "::notice title=Desktop PDF document windows::"

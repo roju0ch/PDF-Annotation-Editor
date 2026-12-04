@@ -2,6 +2,8 @@
 
 Unter Windows, macOS und Linux öffnet die laufende App mehrere unabhängige PDF-Fenster. Windows und Linux leiten Dateimanager-Aufrufe per Single-Instance-Plugin weiter. Auf Linux setzt die Weiterleitung einen D-Bus-Sitzungsdienst voraus. Android, iOS und die Browser-Vorschau verwenden weiterhin ihre jeweilige Einzelfenster-Bedienung.
 
+Jedes neue Desktopfenster öffnet sich mit mindestens der halben Bildschirmbreite und -höhe, soweit der Arbeitsbereich Platz bietet. Die erste PDF-Seite füllt die Breite der Arbeitsfläche aus. Beim Ziehen am Fensterrand wächst oder schrumpft die Seite mit. Wer ins Dokument gescrollt oder hineingezoomt hat, behält dabei seine Leseposition am oberen Seitenrand. **Breite** setzt den Zoom auf Seitenbreite zurück, **Seite einpassen** zeigt das ganze Blatt.
+
 ## Bedienung
 
 - **Weitere PDF aus dem Dateimanager:** Eine andere PDF doppelklicken, wenn PDF Viewer als Standard-App gewählt ist, oder über **Öffnen mit → PDF Viewer** öffnen. Eine bereits geöffnete PDF bleibt mit ihren Änderungen im bisherigen Fenster. Für die neue Datei wird ein eigenes Fenster geöffnet; ein noch unbenutztes leeres Fenster kann übernommen werden.

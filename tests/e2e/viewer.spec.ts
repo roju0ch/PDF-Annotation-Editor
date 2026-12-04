@@ -18,6 +18,60 @@ async function geometry(page: Page) {
     return { x: m.e, y: m.f, scale: m.a };
   });
 }
+test("desktop width fit follows the PDF workspace and preserves a manually zoomed reading position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 750 });
+  await open(page);
+  const viewport = page.getByTestId("viewport");
+  const sheet = page.getByTestId("page-0");
+  const widthRatio = async () =>
+    (await sheet.boundingBox())!.width /
+    ((await viewport.boundingBox())!.width - 48);
+  await expect.poll(widthRatio).toBeCloseTo(1, 4);
+  for (const width of [1320, 800]) {
+    await page.setViewportSize({ width, height: 750 });
+    await expect.poll(widthRatio).toBeCloseTo(1, 4);
+  }
+  await page.getByRole("button", { name: "PDF durchsuchen" }).click();
+  await expect.poll(widthRatio).toBeCloseTo(1, 4);
+  await page.getByRole("button", { name: "Suche schließen" }).click();
+  await expect.poll(widthRatio).toBeCloseTo(1, 4);
+
+  await page.mouse.move(400, 300);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await geometry(page)).y).toBeLessThan(0);
+  await viewAction(page, "Vergrößern");
+  await expect.poll(widthRatio).toBeCloseTo(1.2, 4);
+  const before = await geometry(page);
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await expect.poll(widthRatio).toBeCloseTo(1.2, 4);
+  const after = await geometry(page);
+  for (const axis of ["x", "y"] as const)
+    expect((24 - after[axis]) / after.scale).toBeCloseTo(
+      (24 - before[axis]) / before.scale,
+      2,
+    );
+
+  await viewAction(page, "Seite einpassen");
+  await page.setViewportSize({ width: 1200, height: 580 });
+  await expect
+    .poll(
+      async () =>
+        (await sheet.boundingBox())!.height -
+        (await viewport.boundingBox())!.height,
+    )
+    .toBeCloseTo(-48, 1);
+  await page.getByRole("button", { name: "PDF durchsuchen" }).click();
+  await page
+    .getByLabel("PDF öffnen", { exact: true })
+    .setInputFiles("artifacts/fixture.pdf");
+  await expect(
+    page.getByRole("button", { name: "Suche schließen" }),
+  ).toHaveCount(0);
+  await expect.poll(widthRatio).toBeCloseTo(1, 4);
+  await expect.poll(async () => (await geometry(page)).y).toBeCloseTo(24, 2);
+});
 test("real multipage PDF, pointer zoom, middle/space pan and no content upload", async ({
   page,
   browserName,
@@ -269,7 +323,7 @@ test("touch pinch, fit controls and repeated page cache reuse", async ({
   await viewAction(page, "Seite einpassen");
   await expect
     .poll(async () => (await geometry(page)).scale)
-    .toBeCloseTo(before.scale, 3);
+    .toBeCloseTo(Math.min((box.width - 48) / 300, (box.height - 48) / 400), 3);
   await viewAction(page, "Breite");
   await expect
     .poll(async () => (await geometry(page)).scale)
@@ -364,7 +418,7 @@ test("keyboard scrolls the continuous document in CSS pixels and reaches both en
   const count = page.getByRole("button", { name: "Ansicht und Navigation" });
   const initial = await geometry(page);
   expect(firstSheet.y - stage.y).toBeGreaterThanOrEqual(23.99);
-  expect(firstSheet.y + firstSheet.height).toBeLessThan(stage.y + stage.height);
+  expect(firstSheet.width).toBeCloseTo(stage.width - 48, 1);
   await expect(viewport).toBeFocused();
 
   for (let i = 0; i < 3; i++) await page.keyboard.down("ArrowDown");
@@ -415,6 +469,7 @@ test("single-sheet keyboard scrolls a tall page before moving to the adjoining p
 }) => {
   await open(page);
   await viewOption(page, "Ansicht", "single");
+  await viewAction(page, "Seite einpassen");
   const viewport = page.getByTestId("viewport");
   const stage = (await viewport.boundingBox())!;
   const count = page.getByRole("button", { name: "Ansicht und Navigation" });

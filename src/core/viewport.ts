@@ -56,6 +56,15 @@ export function fit(
     y: onlyWidth ? PAGE_MARGIN : (box.y - height * scale) / 2,
   };
 }
+/** Keep the same PDF point at the fitted page origin, including after a pan or manual zoom. */
+export function resizeFittedView(view: View, before: View, after: View): View {
+  const resized = zoomAt(view, before, after.scale / before.scale);
+  return {
+    scale: resized.scale,
+    x: resized.x + (after.x - before.x),
+    y: resized.y + (after.y - before.y),
+  };
+}
 export function wheelPixels(delta: number, mode: number, viewportSize: number) {
   return delta * (mode === 1 ? 16 : mode === 2 ? viewportSize : 1);
 }

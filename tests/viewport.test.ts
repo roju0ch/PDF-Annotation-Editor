@@ -6,6 +6,7 @@ import {
   transform,
   inverse,
   fit,
+  resizeFittedView,
   scrollAxis,
   scrollLimits,
   wheelPixels,
@@ -46,6 +47,16 @@ describe("viewport geometry", () => {
     expect(fit(300, 400, { x: 1000, y: 800 }, true).scale).toBeCloseTo(
       952 / 300,
     );
+  });
+  it("keeps the reading position and relative zoom when a fitted viewport changes size", () => {
+    const before = fit(300, 400, { x: 900, y: 700 }, true);
+    const after = fit(300, 400, { x: 1300, y: 800 }, true);
+    const view = { x: -310, y: -2400, scale: before.scale * 1.5 };
+    const result = resizeFittedView(view, before, after);
+    expect(result.scale).toBeCloseTo(after.scale * 1.5);
+    const anchor = toWorld(before, view);
+    expect(toWorld(after, result).x).toBeCloseTo(anchor.x);
+    expect(toWorld(after, result).y).toBeCloseTo(anchor.y);
   });
   it("preserves the zoom limits", () => {
     const view = { x: 24, y: 24, scale: 1 };

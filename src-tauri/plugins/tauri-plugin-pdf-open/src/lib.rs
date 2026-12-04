@@ -427,7 +427,9 @@ pub fn init<R: Runtime>(queue: PdfOpen) -> TauriPlugin<R> {
             let _ = (app, event, &queue);
         });
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    let builder = builder.js_init_script("Object.defineProperty(window, '__PDF_MULTI_WINDOW__', { value: true, writable: false, configurable: false });");
+    let builder = builder
+        .on_window_ready(desktop::size_on_open)
+        .js_init_script("Object.defineProperty(window, '__PDF_MULTI_WINDOW__', { value: true, writable: false, configurable: false });");
     builder.build()
 }
 

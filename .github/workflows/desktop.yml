@@ -172,7 +172,7 @@ jobs:
         run: python scripts/release/test-desktop-windows.py "src-tauri/target/${{ matrix.target }}/release/pdf-annotation-editor.exe"
       - name: Open two real PDFs through Linux single-instance forwarding
         if: runner.os == 'Linux'
-        run: xvfb-run -a dbus-run-session -- python3 scripts/release/test-desktop-windows.py "src-tauri/target/${{ matrix.target }}/release/pdf-annotation-editor"
+        run: xvfb-run -a -s "-screen 0 3200x1920x24" dbus-run-session -- python3 scripts/release/test-desktop-windows.py "src-tauri/target/${{ matrix.target }}/release/pdf-annotation-editor"
       - name: Collect packages and checksums
         env:
           PACKAGE_SIGNING: ${{ (runner.os == 'Windows' && inputs.sign_windows && 'authenticode') || (runner.os == 'macOS' && inputs.sign_macos && 'developer-id-notarized') || 'unsigned-or-ad-hoc' }}

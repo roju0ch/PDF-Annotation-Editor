@@ -231,6 +231,7 @@ for (const platform of ["macos", "windows", "linux"] as const) {
       });
     const before = await geometry();
     const bounds = (await page.getByTestId("viewport").boundingBox())!;
+    expect(before.scale).toBeCloseTo((bounds.width - 48) / 300, 3);
     await page.mouse.move(bounds.x + 280, bounds.y + 220);
     await zoomWithWheel(page, -100);
     await expect
@@ -272,9 +273,10 @@ for (const platform of ["macos", "windows", "linux"] as const) {
       await viewer.bringToFront();
       await tool(viewer, "select");
       const sheet = (await viewer.getByTestId("page-0").boundingBox())!;
+      const viewport = (await viewer.getByTestId("viewport").boundingBox())!;
       await viewer.mouse.click(
         sheet.x + sheet.width * 0.8,
-        sheet.y + sheet.height * 0.8,
+        sheet.y + Math.min(sheet.height, viewport.height - 24) * 0.8,
         { button: "right" },
       );
       const paste = viewer.getByRole("menuitem", {
