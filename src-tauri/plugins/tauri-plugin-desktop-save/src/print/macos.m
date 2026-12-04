@@ -14,7 +14,8 @@ int present_pdf_print(const char *path, const char *name) {
         operation.showsPrintPanel = YES;
         operation.printPanel.options |= NSPrintPanelShowsPaperSize | NSPrintPanelShowsScaling |
             NSPrintPanelShowsOrientation | NSPrintPanelShowsPageRange | NSPrintPanelShowsPreview;
-        if ([operation runOperation]) return 1;
-        return [operation.printInfo.jobDisposition isEqualToString:NSPrintCancelJob] ? 0 : -1;
+        BOOL success = [operation runOperation];
+        if ([operation.printInfo.jobDisposition isEqualToString:NSPrintCancelJob]) return 0;
+        return success ? 1 : -1;
     }
 }
