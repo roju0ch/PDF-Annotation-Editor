@@ -94,7 +94,7 @@ class PdfSaveSession(cacheRoot: File, private val resolver: ContentResolver) : C
         }
     }
 
-    fun prepare(token: String): Intent {
+    private fun seal(token: String): Upload {
         val upload = synchronized(this) {
             val upload = requireUpload(token, Phase.UPLOAD)
             upload.phase = Phase.PREPARING
@@ -113,16 +113,34 @@ class PdfSaveSession(cacheRoot: File, private val resolver: ContentResolver) : C
                 ensureActive(upload)
                 upload.phase = Phase.PICKER
             }
-            return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/pdf"
-                putExtra(Intent.EXTRA_TITLE, upload.fileName)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            }
+            return upload
         } catch (error: Exception) {
             synchronized(this) { discard(upload) }
             if (error is PdfSaveException) throw error
             throw unavailable()
+        }
+    }
+
+    fun prepare(token: String): Intent {
+        val upload = seal(token)
+        return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_TITLE, upload.fileName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+    }
+
+    fun takeForPrint(token: String): PdfPrintSource {
+        val upload = seal(token)
+        synchronized(this) {
+            ensureActive(upload)
+            try {
+                // The read descriptor stays valid after the private staging file is unlinked.
+                return PdfPrintSource(upload.fileName, upload.file.inputStream())
+            } finally {
+                discard(upload)
+            }
         }
     }
 

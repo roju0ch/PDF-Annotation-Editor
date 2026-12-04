@@ -8,6 +8,7 @@
     "android-bridge:allow-begin-pdf-save",
     "android-bridge:allow-append-pdf-save",
     "android-bridge:allow-finish-pdf-save",
+    "android-bridge:allow-print-pdf",
     "android-bridge:allow-abort-pdf-save"
   ]
 }

@@ -3642,12 +3642,17 @@ name = "tauri-plugin-desktop-save"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "cc",
  "fs2",
+ "raw-window-handle",
  "rfd",
  "serde",
  "tauri",
  "tauri-plugin",
  "uuid",
+ "webview2-com",
+ "windows-core",
+ "zbus",
 ]
 
 [[package]]

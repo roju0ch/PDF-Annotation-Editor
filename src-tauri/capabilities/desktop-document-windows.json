@@ -18,6 +18,7 @@
     "desktop-save:allow-begin-pdf-save",
     "desktop-save:allow-append-pdf-save",
     "desktop-save:allow-finish-pdf-save",
+    "desktop-save:allow-print-pdf",
     "desktop-save:allow-abort-pdf-save"
   ]
 }

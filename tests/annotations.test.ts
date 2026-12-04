@@ -566,3 +566,106 @@ describe("atomic group movement", () => {
     }
   });
 });
+
+it("prints the current native page tree and printable annotations independently of the saved revision", () => {
+  const { doc, editor } = setup();
+  try {
+    const original = editor.printCopy();
+    expect(original).toEqual(input());
+    // The worker transfers ownership of the reply's buffer.
+    structuredClone(original, { transfer: [original.buffer] });
+    create(editor, "FreeText", 2);
+    editor.apply({ action: "rotate-page", page: 2, degrees: 90 });
+    editor.apply({ action: "reorder-pages", order: [2, 0, 1] });
+    const state = editor.state();
+    expect(state.dirty).toBe(true);
+    for (const acknowledge of [false, true]) {
+      if (acknowledge) editor.acknowledgeExport(state.revision);
+      const copy = new mupdf.PDFDocument(editor.printCopy());
+      try {
+        expect(copy.countPages()).toBe(3);
+        const page = copy.loadPage(0);
+        try {
+          expect(page.getBounds()).toEqual([0, 0, 3370, 2384]);
+          const annotation = page.getAnnotations()[0];
+          expect(annotation.getContents()).toBe("Test FreeText");
+          expect(
+            annotation.getFlags() & mupdf.PDFAnnotation.IS_PRINT,
+          ).toBeTruthy();
+        } finally {
+          page.destroy();
+        }
+      } finally {
+        copy.destroy();
+      }
+      expect(editor.state()).toEqual({ ...state, dirty: !acknowledge });
+    }
+    editor.apply({ action: "undo" });
+    editor.apply({ action: "undo" });
+    editor.apply({ action: "undo" });
+    expect(editor.printCopy()).toEqual(input());
+    expect(editor.state().canRedo).toBe(true);
+  } finally {
+    doc.destroy();
+  }
+});
+
+it("prints accepted PDFs with bytes preceding the PDF header before and after editing", () => {
+  const pdf = input();
+  const prefix = Uint8Array.of(0xef, 0xbb, 0xbf, 13, 10);
+  const bytes = new Uint8Array(prefix.length + pdf.length);
+  bytes.set(prefix);
+  bytes.set(pdf, prefix.length);
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    const editor = new AnnotationEditor(doc, bytes);
+    expect(doc.wasRepaired()).toBe(false);
+    expect(editor.printCopy()).toEqual(pdf);
+    create(editor, "FreeText");
+    const copy = new mupdf.PDFDocument(editor.printCopy());
+    try {
+      const page = copy.loadPage(0);
+      try {
+        expect(copy.wasRepaired()).toBe(false);
+        expect(page.getAnnotations().map((a) => a.getContents())).toContain(
+          "Test FreeText",
+        );
+      } finally {
+        page.destroy();
+      }
+    } finally {
+      copy.destroy();
+    }
+    expect(bytes.slice(0, prefix.length)).toEqual(prefix);
+    expect(editor.state().dirty).toBe(true);
+  } finally {
+    doc.destroy();
+  }
+});
+
+it.each([0, 4])(
+  "checks print permission %i separately from edit rights",
+  (permissions) => {
+    const source = new mupdf.PDFDocument(input());
+    const buffer = source.saveToBuffer(
+      `encrypt=aes-256,owner-password=synthetic,permissions=${permissions}`,
+    );
+    try {
+      const bytes = new Uint8Array(buffer.asUint8Array());
+      const doc = new mupdf.PDFDocument(bytes);
+      try {
+        const editor = new AnnotationEditor(doc, bytes);
+        expect(editor.state().readOnly).toBeTruthy();
+        expect(editor.state().canPrint).toBe(Boolean(permissions));
+        if (permissions) expect(editor.printCopy()).toEqual(bytes);
+        else
+          expect(() => editor.printCopy()).toThrow("erlaubt das Drucken nicht");
+      } finally {
+        doc.destroy();
+      }
+    } finally {
+      buffer.destroy();
+      source.destroy();
+    }
+  },
+);

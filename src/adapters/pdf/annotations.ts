@@ -151,6 +151,7 @@ export class AnnotationEditor {
       dirty: (this.history[j.position] ?? 0) !== this.saved,
       canUndo: this.doc.canUndo(),
       canRedo: this.doc.canRedo(),
+      canPrint: this.doc.hasPermission("print"),
       readOnly: this.readOnly,
       pageReadOnly: this.readOnly ?? pageEditingReason(this.doc),
     };
@@ -834,6 +835,23 @@ export class AnnotationEditor {
       while (this.doc.getJournal().position > position) this.doc.undo();
     }
   }
+  private sourceForOutput(): Uint8Array<ArrayBuffer> {
+    // MuPDF accepts extra bytes before the PDF header. Its cross-reference
+    // offsets start at that header, as must the copy handed to a print service.
+    const header = new TextDecoder("latin1")
+      .decode(this.original.subarray(0, 1024))
+      .indexOf("%PDF-");
+    return header > 0 ? this.original.subarray(header) : this.original;
+  }
+  printCopy(): Uint8Array<ArrayBuffer> {
+    if (!this.doc.hasPermission("print"))
+      throw new Error("Diese PDF erlaubt das Drucken nicht.");
+    // A confirmed save can be clean with edits still in the journal. Only
+    // position zero is the original, including for signed or read-only PDFs.
+    return this.doc.getJournal().position === 0
+      ? this.sourceForOutput().slice()
+      : this.export();
+  }
   export(): Uint8Array<ArrayBuffer> {
     if (this.readOnly) throw new Error(this.readOnly);
     // Incremental updates retain original streams and unsupported PDF objects.
@@ -843,10 +861,11 @@ export class AnnotationEditor {
       );
     // MuPDF incremental buffer writes change native startxref state. Replaying the
     // active commands on original bytes isolates export from the live undo journal.
-    const output = new mupdf.PDFDocument(this.original);
+    const source = this.sourceForOutput();
+    const output = new mupdf.PDFDocument(source);
     let buffer: mupdf.Buffer | undefined;
     try {
-      const replay = new AnnotationEditor(output, this.original);
+      const replay = new AnnotationEditor(output, source);
       const ids = new Map<number, number>();
       const active = this.operations.slice(0, this.doc.getJournal().position);
       for (const operation of active) replay.replayOperation(operation, ids);

@@ -133,9 +133,10 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
         selected,
         editor: editor.state(),
       } satisfies Reply);
-    } else if (r.type === "export") {
+    } else if (r.type === "export" || r.type === "print-copy") {
       if (!editor) throw new Error("Keine PDF geöffnet.");
-      const bytes = editor.export();
+      const bytes =
+        r.type === "print-copy" ? editor.printCopy() : editor.export();
       self.postMessage(
         { id: r.id, bytes, editor: editor.state() } satisfies Reply,
         { transfer: [bytes.buffer] },

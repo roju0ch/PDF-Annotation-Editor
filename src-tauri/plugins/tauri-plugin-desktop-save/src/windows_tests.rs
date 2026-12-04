@@ -52,9 +52,30 @@ fn cache(owner: &WindowSave) -> PathBuf {
         .unwrap()
         .as_ref()
         .unwrap()
-        ._cache
+        .cache
         .directory()
         .to_owned()
+}
+
+#[test]
+fn print_copy_outlives_its_editor_and_is_isolated_from_other_windows() {
+    let directory = Directory::new();
+    let mut windows = Windows::default();
+    let editor = owner(&mut windows, "main");
+    let other = owner(&mut windows, "pdf-window-b");
+    let bytes = pdf(73, 151);
+    let token = editor
+        .begin(&directory.cache(), "Druckplan.pdf".into(), bytes.len())
+        .unwrap();
+    editor.append(&token, 0, &bytes).unwrap();
+    assert!(other.take_print(&token).is_err());
+    let print = editor.take_print(&token).unwrap();
+    let cache_path = cache(&editor);
+
+    windows.retire("main").unwrap().cleanup();
+    assert_eq!(fs::read(print.file.path()).unwrap(), bytes);
+    drop(print);
+    assert!(!cache_path.exists());
 }
 
 #[test]

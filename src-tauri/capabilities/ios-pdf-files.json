@@ -9,6 +9,7 @@
     "ios-bridge:allow-begin-pdf-save",
     "ios-bridge:allow-append-pdf-save",
     "ios-bridge:allow-finish-pdf-save",
+    "ios-bridge:allow-print-pdf",
     "ios-bridge:allow-abort-pdf-save"
   ]
 }

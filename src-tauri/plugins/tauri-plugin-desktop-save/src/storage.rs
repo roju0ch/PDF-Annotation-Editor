@@ -110,6 +110,17 @@ struct Upload {
     phase: Phase,
     cancelled: bool,
 }
+pub struct PrintFile {
+    pub name: String,
+    temporary: Temporary,
+}
+
+impl PrintFile {
+    pub fn path(&self) -> &Path {
+        &self.temporary.path
+    }
+}
+
 pub struct Sessions {
     directory: PathBuf,
     active: Option<Upload>,
@@ -208,6 +219,21 @@ impl Sessions {
             self.active.take();
         }
         result
+    }
+
+    pub fn take_print(&mut self, token: &str) -> Result<PrintFile> {
+        let name = self.prepare(token)?;
+        let mut upload = self.active.take().ok_or_else(invalid)?;
+        upload.temporary.file.take();
+        // The PDF viewer needs a .pdf extension. Its lease can outlive a
+        // subsequent upload; the upload orphan sweep owns only pdf-export-*.
+        let path = self.directory.join(format!("print-{token}.pdf"));
+        fs::rename(&upload.temporary.path, &path).map_err(|_| unavailable())?;
+        upload.temporary.path = path;
+        Ok(PrintFile {
+            name,
+            temporary: upload.temporary,
+        })
     }
 
     /// Must receive a path returned by the native picker, never from JavaScript.

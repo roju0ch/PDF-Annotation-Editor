@@ -85,6 +85,7 @@ export type EditorState = {
   dirty: boolean;
   canUndo: boolean;
   canRedo: boolean;
+  canPrint: boolean;
   readOnly: string | null;
   pageReadOnly?: string | null;
 };

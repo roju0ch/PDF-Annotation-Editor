@@ -370,6 +370,18 @@ export async function nativeSaveBridge(
               transfer.received += length;
               return { received: transfer.received };
             }
+            if (command === `plugin:${namespace}|print_pdf`) {
+              const transfer = state.transactions.at(-1)!;
+              if (
+                args.pageCount !== 3 ||
+                transfer.received !== transfer.expected
+              )
+                throw Error("Incomplete native print document");
+              return {
+                status:
+                  state.mode === "cancelled" ? "cancelled" : "dialog-opened",
+              };
+            }
             if (command === `plugin:${namespace}|finish_pdf_save`) {
               const transfer = state.transactions.at(-1)!;
               transfer.sourceId = args.sourceId as string | undefined;
@@ -450,7 +462,7 @@ export async function openAndEdit(page: Page) {
   await expect(page.locator(".annotation-list button")).toHaveCount(2);
   await expect.poll(async () => (await state(page)).workerDirty).toBe(true);
   await expect(
-    page.getByRole("button", { name: "PDF speichern unter …", exact: true }),
+    page.getByRole("button", { name: /^PDF speichern( unter)? …$/ }),
   ).toBeEnabled();
 }
 export function saveButton(page: Page) {

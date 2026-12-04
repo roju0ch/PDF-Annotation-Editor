@@ -1,6 +1,7 @@
 #![cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 
 mod cache;
+mod print;
 mod storage;
 mod windows;
 
@@ -204,6 +205,17 @@ async fn finish_pdf_save<R: Runtime>(
 }
 
 #[tauri::command]
+async fn print_pdf<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    token: String,
+) -> Result<print::PrintResult> {
+    let owner = owner(&app, &window)?;
+    let document = io(move || owner.take_print(&token).map_err(Into::into)).await?;
+    print::show(window, document).await
+}
+
+#[tauri::command]
 async fn abort_pdf_save<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
@@ -225,6 +237,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             begin_pdf_save,
             append_pdf_save,
             finish_pdf_save,
+            print_pdf,
             abort_pdf_save
         ])
         .setup(move |app, _| {

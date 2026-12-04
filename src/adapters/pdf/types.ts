@@ -54,6 +54,7 @@ export type Payload =
   | { type: "copy"; page: number; ids: number[]; cut: boolean }
   | { type: "edit"; command: AnnotationCommand }
   | { type: "export" }
+  | { type: "print-copy" }
   | { type: "ack-export"; revision: number };
 export type Request = { id: number } & Payload;
 export type Reply = {
