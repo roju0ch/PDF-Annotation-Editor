@@ -23,6 +23,7 @@ export function usePdfRaster({
   tiles,
   macDesktop,
   visible,
+  eagerOverview,
   revision,
   onRendering,
   onError,
@@ -37,6 +38,7 @@ export function usePdfRaster({
   tiles: Tile[] | null;
   macDesktop: boolean;
   visible: number[];
+  eagerOverview: boolean;
   revision: number;
   onRendering: (value: boolean) => void;
   onError: (message: string) => void;
@@ -77,7 +79,7 @@ export function usePdfRaster({
       waitingForZoom.current = true;
       return;
     }
-    const delay = waitingForZoom.current ? 0 : RASTER_SETTLE_MS;
+    const detailDelayMs = waitingForZoom.current ? 0 : RASTER_SETTLE_MS;
     waitingForZoom.current = false;
     const keys = new Set(plannedTiles.map((tile) => tile.key));
     // Retain nearby old-resolution details during zoom, with a 16 MiB budget.
@@ -177,10 +179,22 @@ export function usePdfRaster({
         overlayBox: result.overlayBox,
       };
     };
+    // During inertia, pages can enter and leave between stable tile plans.
+    // Start their bounded previews promptly and still debounce detail tiles.
+    let enableDetails: (() => void) | undefined;
+    const detailDelay = eagerOverview
+      ? new Promise<void>((resolve) => {
+          enableDetails = resolve;
+        })
+      : null;
+    const detailTimer = eagerOverview
+      ? setTimeout(() => enableDetails?.(), detailDelayMs)
+      : undefined;
+    const delay = eagerOverview ? 0 : detailDelayMs;
     const timer = setTimeout(() => {
       void (async () => {
         if (!c || stale()) return;
-        onRendering(true);
+        if (!eagerOverview) onRendering(true);
         try {
           // A small whole-page overview is the fallback, never the zoom detail.
           for (const page of plan.visible) {
@@ -195,6 +209,7 @@ export function usePdfRaster({
             );
             const key = `overview:${revision}:${page}:${scale}`;
             if (previews.current.get(canvas) === key) continue;
+            if (eagerOverview) onRendering(true);
             delete canvas.dataset.rendered;
             const result = await raster(key, {
               type: "render",
@@ -248,6 +263,11 @@ export function usePdfRaster({
             canvas.dataset.rendered = "true";
             previews.current.set(canvas, key);
             onSurfaceChange();
+          }
+          if (detailDelay) {
+            await detailDelay;
+            if (stale()) return;
+            onRendering(true);
           }
           for (const tile of plannedTiles) {
             if (stale()) return;
@@ -354,12 +374,15 @@ export function usePdfRaster({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      clearTimeout(detailTimer);
+      enableDetails?.();
     };
   }, [
     spec,
     macDesktop,
     pages,
     revision,
+    eagerOverview,
     client,
     canvases,
     layers,

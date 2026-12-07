@@ -1226,7 +1226,7 @@ export function useAnnotations(
           ]),
       );
   }
-  function begin(p: Point, touchSelect?: "tap" | "drag") {
+  function begin(p: Point, touchSelect?: "tap" | "drag" | "probe-drag") {
     const cur = current.current;
     if (
       lock.current ||
@@ -1269,6 +1269,7 @@ export function useAnnotations(
         });
         const closest = Math.min(...distances);
         if (closest <= 14) {
+          if (touchSelect === "probe-drag") return true;
           if (touchSelect === "tap") return false;
           showDraft({
             page: at.page,
@@ -1281,6 +1282,7 @@ export function useAnnotations(
         }
       }
       const a = hit(at.point, at.page);
+      if (touchSelect === "probe-drag") return !!a?.editable;
       if (touchSelect === "tap") {
         if (!a) setSelection([]);
         else if (!cur.selection.includes(a.id)) setSelection([a.id]);
