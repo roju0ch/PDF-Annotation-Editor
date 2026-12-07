@@ -203,7 +203,9 @@ test("one finger scrolls from both the current page and a visible following page
       type: "touchMove",
       touchPoints: [{ ...start, y: start.y - 4 }],
     });
-    expect(await geometry(page)).toEqual(before);
+    await expect
+      .poll(() => geometry(page))
+      .toEqual({ ...before, y: before.y - 4 });
     await session.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ ...start, y: start.y - 100 }],
