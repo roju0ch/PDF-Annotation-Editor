@@ -154,6 +154,7 @@ export function measureFreeText(a: mupdf.PDFAnnotation, page: mupdf.PDFPage) {
     size,
     widths,
     descent,
+    layouts: new Map<number, { lines: string[]; height: number }>(),
     padding:
       PADDING + a.getBorderWidth() * unit + Math.max(0, ascent - size * 0.8),
   };
@@ -182,6 +183,8 @@ function layoutAtWidth(
   rotation: mupdf.Matrix,
   width: number,
 ) {
+  const cached = m.layouts.get(width);
+  if (cached) return cached;
   const lines = wrapAtWidth(m, width);
   const rect = a.getRect(),
     object = a.getObject(),
@@ -224,13 +227,18 @@ function layoutAtWidth(
     a.setContents(m.text);
     a.setRect(rect);
   }
-  return {
+  const layout = {
     lines,
     height: Math.max(
       textHeight(m, lines),
       2 * m.padding + baseline - leading + m.descent,
     ),
   };
+  // One measurement belongs to one field and orientation. Reuse native line
+  // layouts for vertical drags and the repeated width probes at a page edge.
+  if (m.layouts.size >= 32) m.layouts.delete(m.layouts.keys().next().value!);
+  m.layouts.set(width, layout);
+  return layout;
 }
 
 /** Generate native FreeText AP text, then wrap it in a padded native form. */
@@ -436,7 +444,7 @@ export function resizeFreeText(
   let layout = layoutAtWidth(a, metrics, rotation, width);
   if (layout.height > maxHeight + 0.001) {
     // Find the narrowest width whose wrapped lines still fit towards this page edge.
-    let low = width,
+    let low = minWidth,
       high = maxWidth;
     layout = layoutAtWidth(a, metrics, rotation, high);
     if (layout.height > maxHeight + 0.001) throw noRoom();
