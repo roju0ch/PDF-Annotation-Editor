@@ -4,6 +4,8 @@ import type {
   AnnotationCommand,
   AnnotationClipboard,
   EditorState,
+  FreeTextDrag,
+  PdfRect,
 } from "../../core/annotations/model";
 import type { RasterBox, TileRequest } from "./raster";
 import type { Matrix } from "../../core/viewport";
@@ -32,7 +34,24 @@ export type TextMatch = {
   after: string;
 };
 type TextPageRequest = { page: number; pageId: number; rotation: number };
+export type FreeTextPreviewRequest = {
+  type: "preview-free-text";
+  page: number;
+  annotationId: number;
+  drag: FreeTextDrag;
+  scale: number;
+  clip: PdfRect;
+  revision: number;
+};
+export type FreeTextFrame = {
+  rect: PdfRect;
+  box: PdfRect;
+  width: number;
+  height: number;
+  pixels: Uint8ClampedArray<ArrayBuffer>;
+};
 export type Payload =
+  | FreeTextPreviewRequest
   | ({ type: "select-text"; query: TextQuery } & TextPageRequest)
   | ({
       type: "search-text";
@@ -58,6 +77,7 @@ export type Payload =
   | { type: "ack-export"; revision: number };
 export type Request = { id: number } & Payload;
 export type Reply = {
+  freeTextFrame?: FreeTextFrame;
   textSelection?: TextSelection;
   textMatches?: TextMatch[];
   nextOffset?: number;

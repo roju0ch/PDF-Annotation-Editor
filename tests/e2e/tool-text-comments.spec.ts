@@ -617,3 +617,180 @@ test("mobile touch dialog fits the viewport, traps focus and blocks editor short
   await expect(page.getByTestId("selection-outline")).toHaveCount(0);
   await page.screenshot({ path: "artifacts/text-comment-mobile.png" });
 });
+
+test("four FreeText handles anchor the opposite corner and rewrap the native text during a drag", async ({
+  page,
+  browserName,
+}) => {
+  await open(page);
+  await tool(page, "FreeText");
+  const dialog = await place(page, 60, 150);
+  const contents = "Alpha Beta Gamma Delta";
+  await dialog.getByLabel("Textkommentar", { exact: true }).fill(contents);
+  await dialog.getByLabel("Textfarbe", { exact: true }).fill("#ff0000");
+  await dialog.getByLabel("Hintergrundfarbe", { exact: true }).fill("#ffffdc");
+  await dialog.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await tool(page, "select");
+  const inside = await point(page, 72, 162);
+  await page.mouse.click(inside.x, inside.y);
+  const handle = (i: number) => page.getByTestId(`free-text-resize-${i}`);
+  const center = async (i: number) => {
+    const box = (await handle(i).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  await expect(page.locator('[data-testid^="free-text-resize-"]')).toHaveCount(
+    4,
+  );
+  const outline = page.getByTestId("selection-outline");
+  const initial = (await outline.boundingBox())!;
+  const undo = page.getByRole("button", { name: "Rückgängig", exact: true });
+  const preview = page.getByTestId("free-text-resize-preview");
+  for (const i of [0, 1, 2, 3]) {
+    const from = await center(i),
+      opposite = (i + 2) % 4,
+      anchor = await center(opposite);
+    const x = from.x + Math.sign(from.x - anchor.x) * 26,
+      y = from.y + Math.sign(from.y - anchor.y) * 40;
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 4 });
+    await expect(preview).toBeVisible();
+    await expect.poll(async () => (await center(i)).y).toBeCloseTo(y, 0);
+    expect((await center(opposite)).x).toBeCloseTo(anchor.x, 1);
+    expect((await center(opposite)).y).toBeCloseTo(anchor.y, 1);
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+    await expect.poll(async () => (await center(i)).x).toBeCloseTo(x, 0);
+    await undo.click();
+    await expect
+      .poll(async () => (await outline.boundingBox())!.height)
+      .toBeCloseTo(initial.height, 1);
+  }
+  // Cancelling after undo must preserve both the geometry and the redo branch.
+  const from = await center(2);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y - 20);
+  await expect(preview).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(preview).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Wiederholen", exact: true }),
+  ).toBeEnabled();
+  await page.mouse.click(inside.x, inside.y);
+  await expect
+    .poll(async () => (await outline.boundingBox())?.width)
+    .toBeCloseTo(initial.width, 1);
+  const bottomRight = await center(1),
+    topLeft = await center(3);
+  await page.mouse.move(bottomRight.x, bottomRight.y);
+  await page.mouse.down();
+  await page.mouse.move(topLeft.x + initial.width * 0.4, bottomRight.y, {
+    steps: 5,
+  });
+  await expect
+    .poll(async () => (await outline.boundingBox())!.height)
+    .toBeGreaterThan(initial.height * 1.5);
+  const rows = await preview.evaluate((el: HTMLCanvasElement) => {
+    const { data } = el
+      .getContext("2d")!
+      .getImageData(0, 0, el.width, el.height);
+    let lines = 0,
+      previous = false;
+    for (let y = 0; y < el.height; y++) {
+      let current = false;
+      for (let x = 0; x < el.width; x++) {
+        const at = (y * el.width + x) * 4;
+        if (data[at] > 200 && data[at + 1] < 60 && data[at + 2] < 60)
+          current = true;
+      }
+      if (current && !previous) lines++;
+      previous = current;
+    }
+    return lines;
+  });
+  expect(rows).toBeGreaterThan(1);
+  const narrowed = (await outline.boundingBox())!;
+  await page.getByTestId("viewport").screenshot({
+    path: `artifacts/free-text-corners-${browserName}.png`,
+  });
+  await page.mouse.up();
+  const path = `artifacts/resized-comment-${browserName}.pdf`;
+  const pdf = await exportPdf(page, path);
+  const loaded = pdf.loadPage(0);
+  try {
+    const [a] = loaded.getAnnotations();
+    expect(a.getContents()).toBe(contents);
+    expect(a.getType()).toBe("FreeText");
+    expect(
+      a.getObject().get("PDFAnnotationEditorPreferredHeight").isNumber(),
+    ).toBe(true);
+  } finally {
+    loaded.destroy();
+    pdf.destroy();
+  }
+  await page.getByLabel("PDF öffnen", { exact: true }).setInputFiles(path);
+  await respondToDocumentSwitch(page, true);
+  await page.mouse.click(inside.x, inside.y);
+  await expect
+    .poll(async () => (await outline.boundingBox())?.height)
+    .toBeCloseTo(narrowed.height, 0);
+});
+
+test("touch resizes a FreeText corner and a second finger cancels the next drag", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "CDP sends real multi-touch pointer sequences in Chromium.",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await tool(page, "FreeText");
+  const dialog = await place(page, 65, 220);
+  await dialog.getByLabel("Textkommentar", { exact: true }).fill("Textgriff");
+  await dialog.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await tool(page, "select");
+  const inside = await point(page, 76, 232);
+  await page.mouse.click(inside.x, inside.y);
+  const corner = page.getByTestId("free-text-resize-3"),
+    anchor = page.getByTestId("free-text-resize-1");
+  const start = (await corner.boundingBox())!,
+    fixed = (await anchor.boundingBox())!;
+  const first = {
+    x: start.x + start.width / 2,
+    y: start.y + start.height / 2,
+    id: 1,
+  };
+  const end = { x: first.x - 18, y: first.y - 32, id: 1 };
+  const session = await context.newCDPSession(page);
+  const send = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    touchPoints: { x: number; y: number; id: number }[],
+  ) => session.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await send("touchStart", [first]);
+  await send("touchMove", [end]);
+  await expect(page.getByTestId("free-text-resize-preview")).toBeVisible();
+  await send("touchEnd", []);
+  await expect
+    .poll(async () => (await corner.boundingBox())?.y)
+    .toBeCloseTo(start.y - 32, 0);
+  expect((await anchor.boundingBox())!.y).toBeCloseTo(fixed.y, 1);
+  const next = { x: end.x + 12, y: end.y + 12, id: 1 };
+  await send("touchStart", [end]);
+  await send("touchMove", [next]);
+  await expect(page.getByTestId("free-text-resize-preview")).toBeVisible();
+  await send("touchStart", [next, { x: next.x + 50, y: next.y + 30, id: 2 }]);
+  await expect(page.getByTestId("free-text-resize-preview")).toHaveCount(0);
+  await send("touchEnd", []);
+  expect((await corner.boundingBox())!.x).toBeCloseTo(start.x - 18, 0);
+  await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
+  await expect
+    .poll(async () => (await corner.boundingBox())?.x)
+    .toBeCloseTo(start.x, 0);
+});

@@ -405,7 +405,9 @@ function Properties({ item, e }: { item: Annotation; e: AnnotationControls }) {
               </label>
               {item.autoSize && (
                 <p className="small">
-                  Die Feldgröße folgt Text und Schriftgröße automatisch.
+                  {item.preferredHeight === undefined
+                    ? "Die Feldgröße folgt Text und Schriftgröße automatisch."
+                    : "Das Feld wächst bei Bedarf über die gewählte Höhe hinaus."}
                 </p>
               )}
             </>

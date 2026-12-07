@@ -62,6 +62,20 @@ export type Draft = {
   ids?: number[];
   annotation?: Annotation;
 };
+export function resizeDrag(d: Draft) {
+  const start = d.points[0],
+    end = d.points.at(-1)!;
+  return {
+    corner: d.corner!,
+    offset: { x: end.x - start.x, y: end.y - start.y },
+  };
+}
+export function resizedImageRect(d: Draft) {
+  const { corner, offset } = resizeDrag(d);
+  const rect = d.annotation!.rect,
+    at = rectCorners(rect)[corner];
+  return resizeImage(rect, corner, { x: at.x + offset.x, y: at.y + offset.y });
+}
 const empty: EditorState = {
   revision: 0,
   dirty: false,
@@ -322,6 +336,7 @@ export function useAnnotations(
         return;
       const token = epoch.current;
       editError.current = null;
+      if (draftRef.current) showDraft(null);
       if (!["create", "create-image", "paste"].includes(command.action))
         setPendingInk([]);
       lock.current = true;
@@ -1222,7 +1237,8 @@ export function useAnnotations(
       return false;
     if (cur.tool === "pdfText") return false;
     const canStartOutside =
-      cur.tool === "marquee" || (cur.tool === "select" && !touchSelect);
+      cur.tool === "marquee" ||
+      (cur.tool === "select" && touchSelect !== "tap");
     const at =
       locate(p) ?? (canStartOutside ? locate(p, cur.layout.page, false) : null);
     // Editing applies to the active page; navigation and other visible pages remain unaffected.
@@ -1232,28 +1248,34 @@ export function useAnnotations(
       return true;
     }
     if (cur.tool === "select") {
-      const image =
+      const resizable =
         cur.selection.length === 1
           ? cur.items.find(
               (a) =>
-                a.id === cur.selection[0] && a.type === "Stamp" && a.editable,
+                a.id === cur.selection[0] &&
+                a.page === at.page &&
+                (a.type === "Stamp" || a.type === "FreeText") &&
+                a.editable,
             )
           : undefined;
-      if (image) {
-        const corner = rectCorners(image.rect).findIndex(
-          (p) =>
-            Math.hypot(p.x - at.point.x, p.y - at.point.y) *
-              cur.layout.view.scale <=
-            14,
-        );
-        if (corner >= 0) {
+      if (resizable) {
+        const matrix = cur.layout.pages[at.page].pdfToPage;
+        const pointer = transform(at.point, matrix);
+        const distances = rectCorners(resizable.rect).map((p) => {
+          const q = transform(p, matrix);
+          return (
+            Math.hypot(q.x - pointer.x, q.y - pointer.y) * cur.layout.view.scale
+          );
+        });
+        const closest = Math.min(...distances);
+        if (closest <= 14) {
           if (touchSelect === "tap") return false;
           showDraft({
             page: at.page,
             points: [at.point],
             kind: "resize",
-            annotation: image,
-            corner,
+            annotation: resizable,
+            corner: distances.indexOf(closest),
           });
           return true;
         }
@@ -1313,7 +1335,34 @@ export function useAnnotations(
         showDraft({ ...d, points: [...d.points, at.point] });
     } else showDraft({ ...d, points: [d.points[0], at.point] });
   }
-  function finish() {
+  const previewFreeText = useCallback(
+    async (d: Draft) => {
+      const { layout, state } = current.current;
+      const info = layout.pages[d.page];
+      if (!info) return;
+      const { view, tops, box } = layout;
+      const start = toWorld({ x: 0, y: 0 }, view),
+        end = toWorld(box, view);
+      const result = await client.current?.request({
+        type: "preview-free-text",
+        page: d.page,
+        annotationId: d.annotation!.id,
+        drag: resizeDrag(d),
+        revision: state.revision,
+        scale: view.scale * (window.devicePixelRatio || 1),
+        clip: [
+          info.origin[0] + start.x,
+          info.origin[1] + start.y - tops[d.page],
+          info.origin[0] + end.x,
+          info.origin[1] + end.y - tops[d.page],
+        ],
+      });
+      return result?.freeTextFrame;
+    },
+    [client],
+  );
+  function finish(pointer?: Point) {
+    if (pointer && draftRef.current?.kind === "resize") move(pointer);
     const d = draftRef.current;
     showDraft(null);
     if (!d) return;
@@ -1341,18 +1390,18 @@ export function useAnnotations(
       return;
     }
     if (d.kind === "resize") {
-      if (dragged)
-        void edit({
-          action: "update",
-          page: d.page,
-          id: d.annotation!.id,
-          patch: {
-            rect: resizeImage(d.annotation!.rect, d.corner!, {
-              x: rectCorners(d.annotation!.rect)[d.corner!].x + end.x - start.x,
-              y: rectCorners(d.annotation!.rect)[d.corner!].y + end.y - start.y,
-            }),
-          },
-        });
+      if (dragged) {
+        const target = { page: d.page, id: d.annotation!.id };
+        void edit(
+          d.annotation!.type === "FreeText"
+            ? { ...target, action: "resize-free-text", drag: resizeDrag(d) }
+            : {
+                ...target,
+                action: "update",
+                patch: { rect: resizedImageRect(d) },
+              },
+        );
+      }
       return;
     }
     if (d.kind === "select") {
@@ -1460,6 +1509,7 @@ export function useAnnotations(
           (a.type === "FreeText" || a.type === "Text"),
       ),
     freeTextDraft,
+    previewFreeText,
     freeTextDialogStyle: freeTextDraft?.style ?? freeTextStyle,
     setFreeTextDialogStyle,
     freeTextStyle,

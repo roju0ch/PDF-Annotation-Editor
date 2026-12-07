@@ -1,7 +1,8 @@
 import * as mupdf from "mupdf";
 import { TILE_SIZE } from "../../core/render/tiles";
 import { PageText } from "./text";
-import type { PageInfo } from "./types";
+import type { FreeTextPreviewRequest, PageInfo } from "./types";
+import { FreeTextPreview } from "./freeTextPreview";
 
 export type TileRequest = {
   page: number;
@@ -28,6 +29,7 @@ export class TileRasterizer {
   private lists = new Map<number, mupdf.DisplayList>();
   private contentLists = new Map<number, mupdf.DisplayList>();
   private bounds = new Map<number, mupdf.Rect[]>();
+  private preview?: { page: number; id: number; field: FreeTextPreview };
   private text?: { id: number; page: PageText };
   private searchTexts = new Map<number, string>();
   private cachedSearchChars = 0;
@@ -35,8 +37,40 @@ export class TileRasterizer {
 
   /** Native annotation changes must never evict the page-content display list. */
   invalidateAnnotations() {
+    this.preview?.field.destroy();
+    this.preview = undefined;
     this.drop(this.lists);
     this.bounds.clear();
+  }
+
+  previewFreeText(request: FreeTextPreviewRequest) {
+    const page = this.doc.loadPage(request.page);
+    try {
+      if (
+        this.preview?.page !== request.page ||
+        this.preview.id !== request.annotationId
+      ) {
+        const a = page
+          .getAnnotations()
+          .find((a) => a.getObject().asIndirect() === request.annotationId);
+        if (a?.getType() !== "FreeText")
+          throw new Error("Textfeld nicht gefunden.");
+        this.preview?.field.destroy();
+        this.preview = undefined;
+        this.preview = {
+          page: request.page,
+          id: request.annotationId,
+          field: new FreeTextPreview(page, a),
+        };
+      }
+      return this.preview.field.render(
+        request,
+        page,
+        this.displayList(request.page, true),
+      );
+    } finally {
+      page.destroy();
+    }
   }
 
   clear() {

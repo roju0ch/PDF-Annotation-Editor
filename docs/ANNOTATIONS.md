@@ -37,7 +37,7 @@ Nachweise im CI-Artefakt `browser-preview-and-test-evidence`: `browser-annotatio
 
 - Adobe Acrobat und echte Dateien aus Drittprogrammen sind noch manuell zu prüfen. Die bestehende Fremdnotiz stammt aus einem unabhängigen synthetischen PDF-Schreiber. Poppler ist ein unabhängiger Renderer, ersetzt aber keine Acrobat-Interoperabilitätsabnahme.
 - Kein Recovery-Journal, keine automatische Wiederherstellung, kein direktes Dateisystem-Speichern. Browserwarnungen beim Schließen sind auf mobilen Geräten nicht in jedem Beendigungsfall garantiert.
-- Neue Textfelder verwenden den [Textkommentar-Dialog mit automatischer Größe](TEXT_COMMENTS.md). Weitere Schriftwahl, Pfeile, Formen und Textmarker sind Folgearbeit. Fremde Textfelder behalten ihre Abmessungen.
+- Neue Textfelder verwenden den [Textkommentar-Dialog mit automatischer Größe](TEXT_COMMENTS.md). Weitere Schriftwahl, Pfeile, Formen und Textmarker sind Folgearbeit. Bearbeitbare Textfelder lassen sich an allen vier Ecken vergrößern oder verkleinern.
 - Textfeld-Darstellungseinstellungen werden lokal gespeichert; andere Werkzeugprofile gelten weiterhin nur für die Sitzung.
 - Bearbeitung nur auf der in der Seitenanzeige aktuellen Seite. In der fortlaufenden Ansicht kann weiterhin unabhängig navigiert werden; bei unübernommenen Eigenschaften bleibt die aktuelle Seite fest.
 - Touch in Chromium wird emuliert geprüft. Reale Stifte/Tablets, Drucksensitivität, Safari/Firefox, native Desktop-Bedienung und komplexe A0-Pläne bleiben offen.

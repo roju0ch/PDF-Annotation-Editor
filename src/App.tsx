@@ -790,7 +790,7 @@ export default function App() {
         textInput.current.finish();
       } else if (e.type === "pointerup") {
         if (pencilActive) annotationInput.current.move(local(e));
-        annotationInput.current.finish();
+        annotationInput.current.finish(local(e));
       } else annotationInput.current.cancel();
       mousePointer = null;
       pencilActive = false;
