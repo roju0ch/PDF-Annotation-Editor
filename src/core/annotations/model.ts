@@ -14,8 +14,11 @@ export type Annotation = {
   fontSize: number;
   backgroundColor?: string | null;
   autoSize?: boolean;
+  /** User-selected minimum height along the text's vertical axis, in page points. */
+  preferredHeight?: number;
   ink?: Point[][];
 };
+export type FreeTextDrag = { corner: number; offset: Point };
 /** In-memory native PDF snapshot; never written to the system clipboard. */
 export type AnnotationClipboard = {
   bytes: Uint8Array<ArrayBuffer>;
@@ -75,6 +78,7 @@ export type AnnotationCommand =
     }
   | { action: "delete-many"; page: number; ids: number[] }
   | { action: "move"; page: number; ids: number[]; offset: Point }
+  | { action: "resize-free-text"; page: number; id: number; drag: FreeTextDrag }
   | { action: "update"; page: number; id: number; patch: AnnotationPatch }
   | { action: "delete"; page: number; id: number }
   | { action: "erase"; page: number; id: number; center: Point; radius: number }

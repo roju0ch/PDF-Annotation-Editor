@@ -14,6 +14,8 @@ import { eraseInk } from "../../core/annotations/erase";
 import {
   isAutoFreeText,
   markAutoFreeText,
+  preferredTextHeight,
+  resizeFreeText,
   sizeFreeText,
   updateAutoFreeText,
 } from "./freeText";
@@ -102,9 +104,21 @@ function protectedReason(doc: mupdf.PDFDocument): string | null {
 }
 // MuPDF regenerates a Stamp appearance on update, resetting its Matrix. Reapply
 // the existing custom appearance to retain image orientation/alpha on later edits.
-function updateAnnotation(a: mupdf.PDFAnnotation, doc: mupdf.PDFDocument) {
+function updateAnnotation(
+  a: mupdf.PDFAnnotation,
+  doc: mupdf.PDFDocument,
+  page: mupdf.PDFPage,
+  reflow = false,
+) {
   if (isAutoFreeText(a)) {
-    updateAutoFreeText(doc, a);
+    if (reflow && preferredTextHeight(a) === undefined) {
+      const rect = a.getRect();
+      a.getObject().put(
+        "Rotate",
+        page.getObject().getInheritable("Rotate").asNumber(),
+      );
+      sizeFreeText(doc, a, page, [rect[0], rect[1]]);
+    } else updateAutoFreeText(doc, a, page, reflow);
     return;
   }
   if (a.getType() === "Stamp") {
@@ -206,6 +220,7 @@ export class AnnotationEditor {
             ? {
                 backgroundColor: a.getColor().length ? hex(a.getColor()) : null,
                 autoSize: isAutoFreeText(a),
+                preferredHeight: preferredTextHeight(a),
               }
             : {}),
           ink:
@@ -326,6 +341,7 @@ export class AnnotationEditor {
         }
       };
       const beforePosition = this.doc.getJournal().position;
+      const hadRedo = this.doc.canRedo();
       this.doc.beginOperation(c.action);
       try {
         if (c.action === "create-image") {
@@ -359,7 +375,7 @@ export class AnnotationEditor {
               { XObject: { I: this.doc.addImage(image) } },
               "/I Do",
             );
-            updateAnnotation(a, this.doc);
+            updateAnnotation(a, this.doc, p);
           } finally {
             image.destroy();
           }
@@ -401,6 +417,7 @@ export class AnnotationEditor {
               );
               a.setDefaultAppearance("Helv", c.fontSize, color);
               if (c.autoSize) {
+                a.setBorderWidth(0);
                 const anchor = c.anchor
                   ? toPage(c.anchor)
                   : (() => {
@@ -411,7 +428,8 @@ export class AnnotationEditor {
               }
             }
           }
-          updateAnnotation(a, this.doc);
+          if (c.kind !== "FreeText" || !c.autoSize)
+            updateAnnotation(a, this.doc, p);
         } else if (c.action === "paste") {
           const clip = c.clipboard;
           if (!clip.items.length || clip.bytes.length > 20 * 1024 * 1024)
@@ -507,7 +525,7 @@ export class AnnotationEditor {
                   );
                 }
               }
-              updateAnnotation(a, this.doc);
+              updateAnnotation(a, this.doc, p);
               return object.asIndirect();
             });
           } finally {
@@ -549,7 +567,7 @@ export class AnnotationEditor {
                 "Die Auswahl enthält eine nicht bearbeitbare Annotation.",
               );
             move(a, item, c.offset);
-            updateAnnotation(a, this.doc);
+            updateAnnotation(a, this.doc, p);
           }
           id = null;
         } else {
@@ -563,6 +581,16 @@ export class AnnotationEditor {
           if (c.action === "delete") {
             p.deleteAnnotation(a);
             id = null;
+          } else if (c.action === "resize-free-text") {
+            if (
+              item.type !== "FreeText" ||
+              !Number.isInteger(c.drag.corner) ||
+              c.drag.corner < 0 ||
+              c.drag.corner > 3
+            )
+              throw new Error("Ungültiger Textfeldgriff.");
+            checkPoint(c.drag.offset);
+            resizeFreeText(this.doc, a, p, c.drag);
           } else if (c.action === "erase") {
             if (item.type !== "Ink")
               throw new Error("Teilradierung ist nur für Freihand verfügbar.");
@@ -575,7 +603,7 @@ export class AnnotationEditor {
             );
             if (paths.length) {
               a.setInkList(paths.map((path) => path.map(toPage)));
-              updateAnnotation(a, this.doc);
+              updateAnnotation(a, this.doc, p);
             } else {
               p.deleteAnnotation(a);
               id = null;
@@ -638,21 +666,15 @@ export class AnnotationEditor {
                 throw new Error("Automatische Größe gilt nur für Textfelder.");
               markAutoFreeText(a, patch.autoSize);
             }
-            if (
-              isAutoFreeText(a) &&
-              (patch.contents !== undefined ||
-                patch.fontSize !== undefined ||
-                patch.autoSize === true)
-            ) {
-              const rect = a.getRect();
-              a.getObject().put(
-                "Rotate",
-                p.getObject().getInheritable("Rotate").asNumber(),
-              );
-              sizeFreeText(this.doc, a, p, [rect[0], rect[1]]);
-            }
             if (patch.offset) move(a, item, patch.offset);
-            updateAnnotation(a, this.doc);
+            updateAnnotation(
+              a,
+              this.doc,
+              p,
+              patch.contents !== undefined ||
+                patch.fontSize !== undefined ||
+                patch.autoSize === true,
+            );
           }
         }
         this.doc.endOperation();
@@ -668,6 +690,7 @@ export class AnnotationEditor {
         );
       } catch (e) {
         this.doc.abandonOperation();
+        if (hadRedo && !this.doc.canRedo()) this.restoreRedo(beforePosition);
         throw e;
       }
       return id;

@@ -76,6 +76,15 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
           id: r.id,
           textSelection: rasterizer.pageText(r.page, info).select(r.query),
         } satisfies Reply);
+    } else if (r.type === "preview-free-text") {
+      if (!rasterizer || !editor || editor.state().revision !== r.revision) {
+        self.postMessage({ id: r.id, stale: true } satisfies Reply);
+      } else {
+        const freeTextFrame = rasterizer.previewFreeText(r);
+        self.postMessage({ id: r.id, freeTextFrame } satisfies Reply, {
+          transfer: freeTextFrame ? [freeTextFrame.pixels.buffer] : [],
+        });
+      }
     } else if (r.type === "list") {
       if (!editor) throw new Error("Keine PDF geöffnet.");
       self.postMessage({

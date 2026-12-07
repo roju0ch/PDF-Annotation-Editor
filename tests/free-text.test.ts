@@ -2,6 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import * as mupdf from "mupdf";
 import { describe, expect, it } from "vitest";
 import { AnnotationEditor } from "../src/adapters/pdf/annotations";
+import { pageInfos } from "../src/adapters/pdf/pages";
+import { TileRasterizer } from "../src/adapters/pdf/raster";
+import { rectCorners } from "../src/core/annotations/image";
 import { inverse, transform } from "../src/core/viewport";
 
 const input = () => new Uint8Array(readFileSync("artifacts/fixture.pdf"));
@@ -291,6 +294,287 @@ describe("native automatically sized FreeText", () => {
         expect(() => create(editor, doc, text)).toThrow();
         expect(editor.list(0)).toEqual(before);
         expect(editor.state()).toEqual(state);
+      }
+    } finally {
+      doc.destroy();
+    }
+  });
+});
+
+function expectFullText(
+  doc: mupdf.PDFDocument,
+  page: number,
+  id: number,
+  contents: string,
+) {
+  const ap = appearance(doc, page, id);
+  expect(ap.text.replace(/\s/g, "")).toBe(contents.replace(/\s/g, ""));
+  for (const quad of ap.quads) {
+    for (let i = 0; i < 8; i++) {
+      const axis = i % 2;
+      expect(quad[i]).toBeGreaterThanOrEqual(ap.rect[axis] - 0.01);
+      expect(quad[i]).toBeLessThanOrEqual(ap.rect[axis + 2] + 0.01);
+    }
+  }
+  return ap.rect;
+}
+
+describe("native FreeText corner resizing", () => {
+  it.each([0, 1])(
+    "keeps each opposite corner fixed and previews the committed pixels on page %i",
+    (page) => {
+      const { doc, editor } = setup();
+      const raster = new TileRasterizer(doc);
+      const contents = "Grösse ändern\n\n中文 gyp";
+      try {
+        const id = create(editor, doc, contents, page, 90, 100);
+        const field = () => editor.list(page).find((a) => a.id === id)!;
+        const before = field();
+        for (const corner of [0, 1, 2, 3]) {
+          const drag = {
+            corner,
+            offset: {
+              x: corner === 1 || corner === 2 ? 14 : -14,
+              y: corner < 2 ? -27 : 27,
+            },
+          };
+          const history = editor.state();
+          const request = {
+            type: "preview-free-text" as const,
+            page,
+            annotationId: id,
+            drag,
+            scale: 1,
+            clip: [0, 0, 400, 500] as mupdf.Rect,
+            revision: history.revision,
+          };
+          const frame = raster.previewFreeText(request)!;
+          expect(editor.state()).toEqual(history);
+          expect(field()).toEqual(before);
+          editor.apply({ action: "resize-free-text", page, id, drag });
+          const actual = field(),
+            opposite = (corner + 2) % 4;
+          expect(rectCorners(actual.rect)[opposite]).toEqual(
+            rectCorners(before.rect)[opposite],
+          );
+          expect(actual.rect).toEqual(frame.rect);
+          expect(actual.rect[2] - actual.rect[0]).toBeCloseTo(
+            before.rect[2] - before.rect[0] + 14,
+          );
+          expect(actual.rect[3] - actual.rect[1]).toBeCloseTo(
+            before.rect[3] - before.rect[1] + 27,
+          );
+          expectFullText(doc, page, id, contents);
+          raster.invalidateAnnotations();
+          const info = pageInfos(doc)[page];
+          const tile = {
+            page,
+            scale: 1,
+            x: frame.box[0],
+            y: frame.box[1],
+            width: frame.width,
+            height: frame.height,
+          };
+          const clean = raster.render(info, tile, {
+            split: true,
+            overview: true,
+          }).pixels;
+          const native = raster.composite(info, tile, clean).pixels;
+          expect(
+            Buffer.from(native.buffer).equals(Buffer.from(frame.pixels.buffer)),
+          ).toBe(true);
+          editor.apply({ action: "undo" });
+          expect(field()).toEqual(before);
+        }
+      } finally {
+        raster.clear();
+        doc.destroy();
+      }
+    },
+  );
+
+  it("uses the page unit for measuring a narrow text field", () => {
+    const seed = new mupdf.PDFDocument(input());
+    seed.findPage(0).put("UserUnit", 2);
+    const file = seed.saveToBuffer("compress=yes");
+    const bytes = new Uint8Array(file.asUint8Array());
+    file.destroy();
+    seed.destroy();
+    const doc = new mupdf.PDFDocument(bytes),
+      editor = new AnnotationEditor(doc, bytes);
+    try {
+      const contents = "WWW iii gyp\n\nW";
+      const id = create(editor, doc, contents);
+      editor.apply({
+        action: "resize-free-text",
+        page: 0,
+        id,
+        drag: { corner: 1, offset: { x: -240, y: 0 } },
+      });
+      expectFullText(doc, 0, id, contents);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it("keeps the writing direction after rotating the page and pasting on another page", () => {
+    const { doc, editor } = setup();
+    const contents = "Seitwärts\n中文 gyp";
+    try {
+      const id = create(editor, doc, contents, 0, 80, 100, 18);
+      for (let rotation = 0; rotation < 4; rotation++) {
+        editor.apply({ action: "rotate-page", page: 0, degrees: 90 });
+        const field = () => editor.list(0).find((a) => a.id === id)!;
+        const fixed = rectCorners(field().rect)[2];
+        editor.apply({
+          action: "resize-free-text",
+          page: 0,
+          id,
+          drag: { corner: 0, offset: { x: -7, y: -11 } },
+        });
+        expect(rectCorners(field().rect)[2]).toEqual(fixed);
+        expectFullText(doc, 0, id, contents);
+      }
+      const copy = editor.copy(0, [id]);
+      const at = transform(
+        { x: 40, y: 70 },
+        inverse(pageInfos(doc)[1].pdfToPage),
+      );
+      const [id2] = editor.apply({
+        action: "paste",
+        page: 1,
+        point: at,
+        clipboard: copy,
+      });
+      const copied = editor.list(1).find((a) => a.id === id2)!;
+      expect(copied.preferredHeight).toBe(
+        editor.list(0).find((a) => a.id === id)!.preferredHeight,
+      );
+      expectFullText(doc, 1, id2, contents);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it("resizes imported plain text while preserving its border, alignment, metadata and undo history", () => {
+    const inputDoc = new mupdf.PDFDocument(input());
+    const sourcePage = inputDoc.loadPage(0);
+    const original = sourcePage.createAnnotation("FreeText");
+    const contents = "Externes Textfeld";
+    original.setDefaultAppearance("TiRo", 16, [0.2, 0, 0]);
+    original.setAuthor("Beispiel");
+    original.setContents(contents);
+    original.setBorderWidth(3);
+    original.setBorderStyle("Dashed");
+    original.setBorderDashPattern([2, 3]);
+    original.setQuadding(2);
+    original.setOpacity(0.65);
+    original.setRect([45, 90, 240, 170]);
+    original.update();
+    const file = inputDoc.saveToBuffer("compress=yes");
+    const bytes = new Uint8Array(file.asUint8Array());
+    file.destroy();
+    sourcePage.destroy();
+    inputDoc.destroy();
+    const doc = new mupdf.PDFDocument(bytes),
+      editor = new AnnotationEditor(doc, bytes);
+    try {
+      const item = editor.list(0).find((a) => a.type === "FreeText")!;
+      expect(item.autoSize).toBe(false);
+      editor.apply({
+        action: "resize-free-text",
+        page: 0,
+        id: item.id,
+        drag: { corner: 1, offset: { x: -30, y: -15 } },
+      });
+      const rect = expectFullText(doc, 0, item.id, contents);
+      expect(rect[0]).toBeCloseTo(45, 3);
+      expect(rect[1]).toBeCloseTo(90, 3);
+      expect(rect[2]).toBeCloseTo(210, 3);
+      expect(rect[3]).toBeCloseTo(185, 3);
+      const page = doc.loadPage(0),
+        a = page.getAnnotations().find((a) => a.getType() === "FreeText")!;
+      expect(a.getAuthor()).toBe("Beispiel");
+      expect(a.getDefaultAppearance().font).toBe("TiRo");
+      expect(a.getBorderWidth()).toBe(3);
+      expect(a.getQuadding()).toBe(2);
+      expect(a.getBorderDashPattern()).toEqual([2, 3]);
+      expect(a.getOpacity()).toBeCloseTo(0.65);
+      page.destroy();
+      editor.apply({ action: "undo" });
+      expect(editor.list(0).find((a) => a.id === item.id)).toEqual(item);
+      const before = editor.state();
+      expect(() =>
+        editor.apply({
+          action: "update",
+          page: 0,
+          id: item.id,
+          patch: { contents: "😀", autoSize: true },
+        }),
+      ).toThrow();
+      expect(editor.state()).toEqual(before);
+      editor.apply({ action: "redo" });
+      expectFullText(doc, 0, item.id, contents);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it("reflows at the page edge and remembers deliberate space through editing, reopen and redo", () => {
+    const { doc, editor } = setup();
+    try {
+      const contents = "Eins zwei drei vier fünf sechs sieben acht neun.";
+      const id = create(editor, doc, contents, 0, 25, 305, 12);
+      const initial = appearance(doc, 0, id).rect;
+      // Canonical PDF corner 1 is the visible bottom right on this page.
+      editor.apply({
+        action: "resize-free-text",
+        page: 0,
+        id,
+        drag: { corner: 1, offset: { x: -1000, y: 0 } },
+      });
+      const narrow = expectFullText(doc, 0, id, contents);
+      expect(narrow[0]).toBeCloseTo(initial[0]);
+      expect(narrow[1]).toBeCloseTo(initial[1]);
+      expect(narrow[2]).toBeLessThan(initial[2] - 60);
+      expect(narrow[3]).toBeGreaterThan(initial[3] + 20);
+      expect(narrow[3]).toBeLessThanOrEqual(400);
+      editor.apply({ action: "undo" });
+      editor.apply({
+        action: "resize-free-text",
+        page: 0,
+        id,
+        drag: { corner: 1, offset: { x: -80, y: -28 } },
+      });
+      const chosen = appearance(doc, 0, id).rect;
+      editor.apply({ action: "undo" });
+      editor.apply({ action: "redo" });
+      const bytes = editor.export(),
+        reopened = new mupdf.PDFDocument(bytes);
+      try {
+        const editing = new AnnotationEditor(reopened, bytes);
+        expectFullText(reopened, 0, id, contents);
+        expect(appearance(reopened, 0, id).rect).toEqual(chosen);
+        const long = "Text mit Umbrüchen ".repeat(9);
+        editing.apply({
+          action: "update",
+          page: 0,
+          id,
+          patch: { contents: long },
+        });
+        const grown = expectFullText(reopened, 0, id, long);
+        expect(grown[2] - grown[0]).toBeCloseTo(chosen[2] - chosen[0]);
+        expect(grown[3] - grown[1]).toBeGreaterThan(chosen[3] - chosen[1]);
+        editing.apply({
+          action: "update",
+          page: 0,
+          id,
+          patch: { contents: "Kurz" },
+        });
+        const short = expectFullText(reopened, 0, id, "Kurz");
+        expect(short[3] - short[1]).toBeCloseTo(chosen[3] - chosen[1]);
+      } finally {
+        reopened.destroy();
       }
     } finally {
       doc.destroy();

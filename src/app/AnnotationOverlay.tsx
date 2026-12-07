@@ -1,4 +1,5 @@
-import { resizeImage, rectCorners } from "../core/annotations/image";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { rectCorners } from "../core/annotations/image";
 import {
   intersectingAnnotations,
   selectionRect,
@@ -6,8 +7,86 @@ import {
 } from "../core/annotations/selection";
 import type { PdfRect } from "../core/annotations/model";
 import { transform, type Point } from "../core/viewport";
-import type { PageInfo } from "../adapters/pdf/types";
-import type { AnnotationControls } from "./useAnnotations";
+import type { FreeTextFrame, PageInfo } from "../adapters/pdf/types";
+import {
+  resizedImageRect,
+  type Draft,
+  type AnnotationControls,
+} from "./useAnnotations";
+
+function useFreeTextFrame(
+  draft: Draft | null,
+  preview: AnnotationControls["previewFreeText"],
+) {
+  const start = draft?.points[0];
+  const gesture = useRef<Point | undefined>(undefined);
+  const running = useRef(Promise.resolve());
+  const [completed, setCompleted] = useState<{
+    start: Point;
+    frame: FreeTextFrame;
+  } | null>(null);
+  useLayoutEffect(() => {
+    gesture.current = start;
+    return () => {
+      gesture.current = undefined;
+    };
+  }, [start]);
+  useEffect(() => {
+    if (!draft || !start || draft.points.length < 2) {
+      setCompleted(null);
+      return;
+    }
+    let superseded = false;
+    // Allow one in-flight frame to display while newer pointer samples coalesce.
+    running.current = running.current
+      .then(async () => {
+        if (superseded) return;
+        const frame = await preview(draft);
+        if (frame && gesture.current === start) setCompleted({ start, frame });
+      })
+      .catch(() => {
+        // Keep the last fitting frame. A failed drop reports the native layout error.
+      });
+    return () => {
+      superseded = true;
+    };
+  }, [draft, start, preview]);
+  return completed && completed.start === start ? completed.frame : null;
+}
+function PreviewCanvas({
+  frame,
+  info,
+}: {
+  frame: FreeTextFrame;
+  info: PageInfo;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    ref
+      .current!.getContext("2d")!
+      .putImageData(
+        new ImageData(frame.pixels, frame.width, frame.height),
+        0,
+        0,
+      );
+  }, [frame]);
+  return (
+    <foreignObject
+      x={frame.box[0] - info.origin[0]}
+      y={frame.box[1] - info.origin[1]}
+      width={frame.box[2] - frame.box[0]}
+      height={frame.box[3] - frame.box[1]}
+    >
+      <canvas
+        ref={ref}
+        width={frame.width}
+        height={frame.height}
+        style={{ width: "100%", height: "100%" }}
+        data-testid="free-text-resize-preview"
+      />
+    </foreignObject>
+  );
+}
 export function AnnotationOverlay({
   editor: e,
   info,
@@ -24,18 +103,15 @@ export function AnnotationOverlay({
     return { x: pt.x - info.origin[0], y: pt.y - info.origin[1] };
   };
   const d = e.draft?.page === page ? e.draft : null;
+  const textFrame = useFreeTextFrame(
+    d?.kind === "resize" && d.annotation?.type === "FreeText" ? d : null,
+    e.previewFreeText,
+  );
   const resized =
     d?.kind === "resize"
-      ? resizeImage(d.annotation!.rect, d.corner!, {
-          x:
-            rectCorners(d.annotation!.rect)[d.corner!].x +
-            d.points.at(-1)!.x -
-            d.points[0].x,
-          y:
-            rectCorners(d.annotation!.rect)[d.corner!].y +
-            d.points.at(-1)!.y -
-            d.points[0].y,
-        })
+      ? d.annotation!.type === "FreeText"
+        ? (textFrame?.rect ?? d.annotation!.rect)
+        : resizedImageRect(d)
       : null;
   const offset =
     d?.kind === "select"
@@ -78,6 +154,7 @@ export function AnnotationOverlay({
       height={info.height}
       aria-hidden="true"
     >
+      {textFrame && <PreviewCanvas frame={textFrame} info={info} />}
       {selectedItems.map((a) => (
         <rect
           key={a.id}
@@ -106,20 +183,32 @@ export function AnnotationOverlay({
         />
       )}
       {selectedItems.length === 1 &&
-        selectedItems[0].type === "Stamp" &&
+        (selectedItems[0].type === "Stamp" ||
+          selectedItems[0].type === "FreeText") &&
         selectedItems[0].editable &&
         e.tool === "select" &&
         rectCorners(
           d?.kind === "resize" ? resized! : selectedItems[0].rect,
-        ).map((p, i) => {
+        ).map((p, i, corners) => {
           const q = display({ x: p.x + offset.x, y: p.y + offset.y });
+          const fixed = corners[(i + 2) % 4];
+          const opposite = display({
+            x: fixed.x + offset.x,
+            y: fixed.y + offset.y,
+          });
           return (
             <circle
               key={i}
-              data-testid={`image-resize-${i}`}
+              data-testid={`${selectedItems[0].type === "Stamp" ? "image" : "free-text"}-resize-${i}`}
               cx={q.x}
               cy={q.y}
               r={6 / scale}
+              pointerEvents="all"
+              cursor={
+                (q.x - opposite.x) * (q.y - opposite.y) > 0
+                  ? "nwse-resize"
+                  : "nesw-resize"
+              }
               fill="white"
               stroke="#138579"
               strokeWidth={2 / scale}
