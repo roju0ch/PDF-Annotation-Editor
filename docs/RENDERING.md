@@ -4,6 +4,8 @@ Die bisherige Darstellung rasterte die gesamte Seite auf höchstens vier Megapix
 
 Die Darstellung kombiniert jetzt eine kleine Ganzseitenvorschau mit unabhängig gerenderten Detailkacheln. Mausrad, Pinch und Pan verändern die vorhandene Darstellung sofort. Nach 100 ms ohne Änderung des benötigten Kachelplans werden die sichtbaren Ausschnitte im PDF-Worker in der passenden Zoom-/Bildschirmauflösung nachgerendert. Vorhandene Details bleiben währenddessen sichtbar; neue Kacheln erscheinen von der Bildschirmmitte aus. Die PDF-Inhalte und die nativen Annotationen werden dabei getrennt dargestellt; Änderungen werden weiterhin als echte PDF-Objekte gespeichert.
 
+Beim Touch-Nachlauf starten die kleinen Übersichten für neu sichtbare Seiten sofort. Die Detailkacheln warten weiterhin auf einen stabilen Kachelplan. Auf freier Fläche folgt die Ansicht bereits kleinen Fingerbewegungen im Verhältnis 1:1. Erst nach dem Loslassen bestimmt die gemessene Wischgeschwindigkeit den Nachlauf. Eine lange Bildpause wird mit dem letzten Bildintervall fortgesetzt, damit die Ansicht weder springt noch unvermittelt stehen bleibt. Bei aktivierter Bewegungsreduktion entfällt der Nachlauf.
+
 
 In der installierten macOS-App skaliert die Geste die vorhandenen Kacheln. Nach 100 ms Ruhe übernimmt das Seitenlayout den Zoomfaktor. Der PDF-Worker zeichnet die sichtbaren Kacheln für den exakten Dokumentzoom und die aktuelle Pixeldichte des Displays. Textanmerkungen und andere native Annotationsbereiche werden relativ zum Rasterursprung ihrer Kachel platziert. Dadurch liegen ihre Pixel und die Hintergrundpixel auf demselben Raster.
 
