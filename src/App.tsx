@@ -65,6 +65,7 @@ import {
 } from "./core/touchMomentum";
 import {
   fit,
+  resizeView,
   scrollAxis,
   scrollLimits,
   toWorld,
@@ -184,6 +185,10 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [moving, view]);
   const [box, setBox] = useState<Point>({ x: 800, y: 600 });
+  const resizeMode = useRef<
+    | { mode: "page" | "width"; page: number }
+    | { mode: "free"; reference?: { box: Point; view: View } }
+  >({ mode: "page", page: 0 });
   const [rendering, setRendering] = useState(false);
   const [touchCoasting, setTouchCoasting] = useState(false);
   const offsets = useMemo(() => {
@@ -238,6 +243,7 @@ export default function App() {
       fitted.y -=
         next.slice(0, index).reduce((sum, p) => sum + p.height + 24, 0) *
         fitted.scale;
+    resizeMode.current = { mode: "page", page: index };
     setView(fitted);
   }, []);
   const name = fileInfo.fileName;
@@ -308,6 +314,7 @@ export default function App() {
         }
       }
       setPage(mark.page);
+      resizeMode.current = { mode: "free" };
       setView(({ scale }) => {
         const fits =
           (right - left) * scale <= box.x && (bottom - top) * scale <= box.y;
@@ -393,11 +400,12 @@ export default function App() {
   useLayoutEffect(() => {
     annotationInput.current = annotation.gesture;
   });
-  const current = useRef({ box, pages, scrollLayout, view });
+  const current = useRef({ box, pages, scrollLayout, view, tops });
   useLayoutEffect(() => {
-    current.current = { box, pages, scrollLayout, view };
-  }, [box, pages, scrollLayout, view]);
+    current.current = { box, pages, scrollLayout, view, tops };
+  }, [box, pages, scrollLayout, view, tops]);
   const updateView = useCallback((fn: (v: View) => View) => {
+    resizeMode.current = { mode: "free" };
     setView(fn);
   }, []);
   const fitPage = useCallback(
@@ -406,9 +414,10 @@ export default function App() {
       cancelTouchMomentum.current();
       const next = fit(pages[i].width, pages[i].height, box, width);
       next.y -= (mode ? offsets[i] : 0) * next.scale;
-      updateView(() => next);
+      resizeMode.current = { mode: width ? "width" : "page", page: i };
+      setView(next);
     },
-    [pages, box, offsets, continuous, updateView],
+    [pages, box, offsets, continuous],
   );
   const navigate = (i: number) => {
     setPage(i);
@@ -488,9 +497,29 @@ export default function App() {
   };
   useEffect(() => {
     const el = stage.current!;
-    const observer = new ResizeObserver(([entry]) =>
-      setBox({ x: entry.contentRect.width, y: entry.contentRect.height }),
-    );
+    const observer = new ResizeObserver(([entry]) => {
+      const next = { x: entry.contentRect.width, y: entry.contentRect.height };
+      const { box, pages, view, tops } = current.current;
+      if (next.x <= 0 || next.y <= 0 || (next.x === box.x && next.y === box.y))
+        return;
+      setBox(next);
+      if (!pages.length) return;
+      const intent = resizeMode.current;
+      if (intent.mode === "free") {
+        const reference = (intent.reference ??= { box, view });
+        setView(resizeView(reference.view, reference.box, next));
+      } else {
+        const page = pages[intent.page];
+        const fitted = fit(
+          page.width,
+          page.height,
+          next,
+          intent.mode === "width",
+        );
+        fitted.y -= tops[intent.page] * fitted.scale;
+        setView(fitted);
+      }
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -1194,7 +1223,8 @@ export default function App() {
       setRendering(false);
       // The search panel closes with the previous document. Fit to the whole workspace.
       const workspace = stage.current!.parentElement!;
-      updateView(() =>
+      resizeMode.current = { mode: "page", page: 0 };
+      setView(
         fit(infos[0].width, infos[0].height, {
           x: workspace.clientWidth,
           y: workspace.clientHeight,

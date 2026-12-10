@@ -17,6 +17,24 @@ export function zoomAt(v: View, anchor: Point, factor: number): View {
   const p = toWorld(anchor, v);
   return { scale, x: anchor.x - p.x * scale, y: anchor.y - p.y * scale };
 }
+/** Scale from the last user-selected view, so aspect-ratio changes and zoom
+ * limits are reversible even when the OS reports many intermediate sizes. */
+export function resizeView(reference: View, before: Point, after: Point): View {
+  const center = toWorld({ x: before.x / 2, y: before.y / 2 }, reference);
+  const scale = Math.max(
+    MIN_SCALE,
+    Math.min(
+      MAX_SCALE,
+      reference.scale * Math.min(after.x / before.x, after.y / before.y),
+    ),
+  );
+  return {
+    scale,
+    x: after.x / 2 - center.x * scale,
+    y: after.y / 2 - center.y * scale,
+  };
+}
+
 export function transform(p: Point, m: Matrix): Point {
   return {
     x: p.x * m[0] + p.y * m[2] + m[4],

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   zoomAt,
+  resizeView,
   toWorld,
   toScreen,
   transform,
@@ -23,6 +24,28 @@ describe("viewport geometry", () => {
       expect(toScreen(world, v).x).toBeCloseTo(p.x, 9);
       expect(toScreen(world, v).y).toBeCloseTo(p.y, 9);
     }
+  });
+  it("keeps the free view reversible through aspect changes and clamping", () => {
+    const view = { x: -250, y: -1200, scale: 3.75 };
+    const box = { x: 900, y: 500 };
+    for (const next of [
+      { x: 800, y: 780 },
+      { x: 460, y: 220 },
+      { x: 8100, y: 4500 },
+      box,
+    ]) {
+      const resized = resizeView(view, box, next);
+      expect(resized.scale).toBe(
+        Math.min(
+          MAX_SCALE,
+          view.scale * Math.min(next.x / box.x, next.y / box.y),
+        ),
+      );
+      const center = toWorld({ x: next.x / 2, y: next.y / 2 }, resized);
+      expect(center.x).toBeCloseTo(toWorld({ x: 450, y: 250 }, view).x, 10);
+      expect(center.y).toBeCloseTo(toWorld({ x: 450, y: 250 }, view).y, 10);
+    }
+    expect(resizeView(view, box, box)).toEqual(view);
   });
   it.each<Matrix>([
     [1, 0, 0, -1, -20, 430],
