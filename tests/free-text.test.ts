@@ -581,3 +581,66 @@ describe("native FreeText corner resizing", () => {
     }
   });
 });
+
+describe("FreeText text and font fidelity", () => {
+  it("retains the actual foreign appearance font when the DA uses a resource alias", () => {
+    const seed = new mupdf.PDFDocument(input()),
+      page = seed.loadPage(0);
+    const a = page.createAnnotation("FreeText");
+    a.setRect([30, 50, 230, 100]);
+    a.setContents("Courier Probe");
+    a.setDefaultAppearance("Cour", 16, [0, 0, 0]);
+    a.update();
+    // A producer may use any resource name for a standard or embedded PDF font.
+    a.getObject().put("DA", seed.newString("/F7 16 Tf 0 g"));
+    const ap = a.getObject().get("AP", "N");
+    const fonts = ap.get("Resources", "Font");
+    fonts.put("F7", fonts.get("Cour"));
+    const stream = ap.readStream();
+    ap.writeStream(stream.asString().replace("/Cour ", "/F7 "));
+    stream.destroy();
+    const buf = seed.saveToBuffer("compress=yes");
+    const bytes = buf.asUint8Array().slice();
+    buf.destroy();
+    page.destroy();
+    seed.destroy();
+    const doc = new mupdf.PDFDocument(bytes),
+      editor = new AnnotationEditor(doc, bytes);
+    const id = editor.list(0).find((a) => a.type === "FreeText")!.id;
+    const family = () => {
+      const p = doc.loadPage(0),
+        a = p.getAnnotations().find((a) => a.getType() === "FreeText")!;
+      const list = a.toDisplayList(),
+        s = list.toStructuredText({});
+      const names = new Set<string>();
+      s.walk({
+        onChar(_c, _o, font) {
+          names.add(font.getName());
+        },
+      });
+      s.destroy();
+      list.destroy();
+      p.destroy();
+      return [...names];
+    };
+    try {
+      expect(family()).toEqual(["Courier"]);
+      editor.apply({
+        action: "resize-free-text",
+        page: 0,
+        id,
+        drag: { corner: 1, offset: { x: 10, y: -10 } },
+      });
+      expect(family()).toEqual(["Courier"]);
+      editor.apply({
+        action: "update",
+        page: 0,
+        id,
+        patch: { contents: "Änderung", fontSize: 18 },
+      });
+      expect(family()).toEqual(["Courier"]);
+    } finally {
+      doc.destroy();
+    }
+  });
+});

@@ -27,6 +27,40 @@ export function preferredTextHeight(a: mupdf.PDFAnnotation) {
   return n.isNumber() && n.asNumber() >= 0 ? n.asNumber() : undefined;
 }
 
+/** MuPDF recognizes a few DA abbreviations and otherwise returns Helv. Resolve
+ * an imported resource alias before regeneration discards its appearance. */
+export function resolveFreeTextFont(
+  doc: mupdf.PDFDocument,
+  a: mupdf.PDFAnnotation,
+  page: mupdf.PDFPage,
+) {
+  if (a.getType() !== "FreeText") return;
+  const object = a.getObject();
+  const key = /\/([^\s/]+)\s+[-+.\d]+\s+Tf\b/.exec(
+    object.get("DA").asString(),
+  )?.[1];
+  if (!key) return;
+  if (["Helv", "TiRo", "Cour"].includes(key)) return;
+  let resource = object.get("AP", "N", "Resources", "Font", key);
+  const pageResources = page.getObject().getInheritable("Resources");
+  if (resource.isNull() && !pageResources.isNull())
+    resource = pageResources.get("Font", key);
+  if (resource.isNull())
+    resource = doc.getTrailer().get("Root", "AcroForm", "DR", "Font", key);
+  if (resource.isNull()) return;
+  const name = resource.get("BaseFont").asName();
+  const aliases: Record<string, string> = {
+    Helvetica: "Helv",
+    Courier: "Cour",
+    "Times-Roman": "TiRo",
+  };
+  const alias = aliases[name];
+  if (alias && alias !== key && resource.get("FontDescriptor").isNull()) {
+    const { size, color } = a.getDefaultAppearance();
+    a.setDefaultAppearance(alias, size, color);
+  }
+}
+
 const normalized = (text: string) =>
   text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ");
 

@@ -15,6 +15,7 @@ import {
   isAutoFreeText,
   markAutoFreeText,
   preferredTextHeight,
+  resolveFreeTextFont,
   resizeFreeText,
   sizeFreeText,
   updateAutoFreeText,
@@ -110,6 +111,7 @@ function updateAnnotation(
   page: mupdf.PDFPage,
   reflow = false,
 ) {
+  resolveFreeTextFont(doc, a, page);
   if (isAutoFreeText(a)) {
     if (reflow && preferredTextHeight(a) === undefined) {
       const rect = a.getRect();
@@ -590,6 +592,7 @@ export class AnnotationEditor {
             )
               throw new Error("Ungültiger Textfeldgriff.");
             checkPoint(c.drag.offset);
+            resolveFreeTextFont(this.doc, a, p);
             resizeFreeText(this.doc, a, p, c.drag);
           } else if (c.action === "erase") {
             if (item.type !== "Ink")
@@ -609,6 +612,7 @@ export class AnnotationEditor {
               id = null;
             }
           } else {
+            resolveFreeTextFont(this.doc, a, p);
             const patch = c.patch;
             if (patch.contents !== undefined) {
               if (patch.contents.length > 10000)

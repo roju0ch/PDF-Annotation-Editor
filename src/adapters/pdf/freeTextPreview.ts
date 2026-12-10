@@ -1,5 +1,9 @@
 import * as mupdf from "mupdf";
-import { measureFreeText, resizeFreeText } from "./freeText";
+import {
+  measureFreeText,
+  resolveFreeTextFont,
+  resizeFreeText,
+} from "./freeText";
 import type { FreeTextFrame, FreeTextPreviewRequest } from "./types";
 
 /** Only the selected text field is writable in this scratch PDF. The source
@@ -43,6 +47,12 @@ export class FreeTextPreview {
         if (value.isNull()) object.delete(key);
         else object.put(key, this.doc.graftObject(value));
       }
+      // DA resource names are local to the originating PDF.
+      const resources = from.get("AP", "N", "Resources", "Font");
+      if (!resources.isNull()) {
+        sheet.put("Resources", { Font: this.doc.graftObject(resources) });
+      }
+      resolveFreeTextFont(this.doc, this.annotation, this.page);
       this.metrics = measureFreeText(this.annotation, this.page);
       this.doc.enableJournal();
     } catch (error) {
