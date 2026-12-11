@@ -3,15 +3,18 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  pan:
-    runs-on: ubuntu-latest
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium --only-shell
-      - run: node scripts/fixtures.mjs
-      - run: npm run test:e2e -- tests/e2e/selection.spec.ts -g 'on normal page'
+      - run: rustup default stable && npm ci && node scripts/fixtures.mjs
+      - run: node scripts/release/run.mjs node node_modules/@tauri-apps/cli/tauri.js build --bundles app --features native-window-tests -- --locked
+      - run: python3 scripts/release/test-desktop-windows.py "src-tauri/target/release/bundle/macos/PDF Viewer.app"
