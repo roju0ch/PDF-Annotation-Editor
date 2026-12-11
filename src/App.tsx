@@ -708,7 +708,6 @@ export default function App() {
       updateView((v) => zoomAt(v, anchor, factor));
     };
     const down = (e: PointerEvent) => {
-      middlePasteBlocked = e.button === 1;
       // A click outside a menu dismisses it; it must not also draw on the PDF.
       if (document.querySelector(openMenuSelector)) return;
       if (!current.current.pages.length) return;
@@ -781,6 +780,7 @@ export default function App() {
       }
       if (points.size || consumed.size) return;
       if (e.button === 1 || (e.button === 0 && space)) {
+        middlePasteBlocked = e.button === 1;
         annotationInput.current.cancel();
         drag = local(e);
         mousePointer = e.pointerId;
@@ -1041,10 +1041,13 @@ export default function App() {
       if (e.button === 1) e.preventDefault();
     };
     const preventMiddlePaste = (e: ClipboardEvent) => {
-      // Some Linux browsers dispatch primary-selection paste asynchronously,
-      // even when the compatibility mouse events were cancelled. The next
-      // pointer/keyboard action (including Ctrl+V) restores normal paste.
-      if (middlePasteBlocked && !inputTarget(e.target)) e.preventDefault();
+      // Linux can deliver the pan's primary-selection paste to the previously
+      // focused toolbar button, even after pointerup.
+      if (middlePasteBlocked) e.preventDefault();
+    };
+    const startPointerInteraction = () => {
+      middlePasteBlocked = false;
+      stopMomentum();
     };
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("gesturestart", trackpadPinch, { passive: false });
@@ -1066,7 +1069,7 @@ export default function App() {
     window.addEventListener("paste", preventMiddlePaste, true);
     window.addEventListener("keydown", keydown);
     window.addEventListener("keyup", keyup);
-    document.addEventListener("pointerdown", stopMomentum, true);
+    document.addEventListener("pointerdown", startPointerInteraction, true);
     document.addEventListener("pointerdown", outsideCopyMenu);
     window.addEventListener("resize", dismissCopyMenu);
     window.addEventListener("blur", reset);
@@ -1094,7 +1097,7 @@ export default function App() {
       window.removeEventListener("paste", preventMiddlePaste, true);
       window.removeEventListener("keydown", keydown);
       window.removeEventListener("keyup", keyup);
-      document.removeEventListener("pointerdown", stopMomentum, true);
+      document.removeEventListener("pointerdown", startPointerInteraction, true);
       document.removeEventListener("pointerdown", outsideCopyMenu);
       window.removeEventListener("resize", dismissCopyMenu);
       window.removeEventListener("blur", reset);
