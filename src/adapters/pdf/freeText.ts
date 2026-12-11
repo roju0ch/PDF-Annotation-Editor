@@ -1,4 +1,11 @@
+import { importedFreeTextFont, type ImportedFont } from "./freeTextFonts";
 import * as mupdf from "mupdf";
+import {
+  explicitGlyphs,
+  glyphForm,
+  glyphSample,
+  type Glyph,
+} from "./freeTextGlyphs";
 import { rectCorners } from "../../core/annotations/image";
 import type { FreeTextDrag } from "../../core/annotations/model";
 import { transform } from "../../core/viewport";
@@ -28,19 +35,25 @@ export function preferredTextHeight(a: mupdf.PDFAnnotation) {
 }
 
 const normalized = (text: string) =>
-  text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ");
+  text.normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, "    ");
 
 /** Read the actual native fonts, including MuPDF's embedded Unicode fallbacks. */
 function glyphMetrics(a: mupdf.PDFAnnotation) {
-  const widths = new Map<string, number>();
+  const glyphs = new Map<string, Glyph>();
+  let missing = false;
   const device = new mupdf.Device({
     fillText(text) {
       text.walk({
         showGlyph(font, _matrix, glyph, unicode) {
+          if (glyph === 0) missing = true;
           if (unicode >= 0 && glyph > 0) {
             const width = font.advanceGlyph(glyph);
             if (Number.isFinite(width))
-              widths.set(String.fromCodePoint(unicode), width);
+              glyphs.set(String.fromCodePoint(unicode), {
+                font,
+                id: glyph,
+                width,
+              });
           }
         },
       });
@@ -52,10 +65,20 @@ function glyphMetrics(a: mupdf.PDFAnnotation) {
   } finally {
     device.destroy();
   }
+  return { glyphs, missing };
+}
+
+function coversText(native: ReturnType<typeof glyphMetrics>, text: string) {
+  return (
+    !native.missing &&
+    [...text].every((c) => c === "\n" || native.glyphs.has(c))
+  );
+}
+
+function verticalMetrics(list: mupdf.DisplayList) {
   let ascent = 0,
     descent = 0;
-  const list = a.toDisplayList(),
-    structured = list.toStructuredText({});
+  const structured = list.toStructuredText({});
   try {
     structured.walk({
       onChar(_c, origin, _font, _size, q) {
@@ -79,8 +102,10 @@ function glyphMetrics(a: mupdf.PDFAnnotation) {
     structured.destroy();
     list.destroy();
   }
-  return { widths, ascent, descent };
+  return { ascent, descent };
 }
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 function measuredLines(
   text: string,
@@ -100,8 +125,8 @@ function measuredLines(
   for (const paragraph of normalized(text).split("\n")) {
     let line = "",
       width = 0;
-    for (const character of paragraph) {
-      const next = advance(character);
+    for (const { segment: cluster } of graphemes.segment(paragraph)) {
+      const next = Array.from(cluster).reduce((sum, c) => sum + advance(c), 0);
       if (next > maxWidth)
         throw new Error(
           "Die Schrift ist für diese Seite zu groß. Bitte eine kleinere Schriftgröße wählen.",
@@ -124,7 +149,7 @@ function measuredLines(
         line = "";
         width = 0;
       }
-      line += character;
+      line += cluster;
       width += next;
     }
     lines.push(line);
@@ -133,7 +158,12 @@ function measuredLines(
 }
 
 /** Measure every glyph, even if the current appearance clips some of the text. */
-export function measureFreeText(a: mupdf.PDFAnnotation, page: mupdf.PDFPage) {
+export function measureFreeText(
+  doc: mupdf.PDFDocument,
+  a: mupdf.PDFAnnotation,
+  page: mupdf.PDFPage,
+  imported = importedFreeTextFont(doc, a, page),
+) {
   const rect = a.getRect(),
     text = a.getContents();
   if (text.length > 10000)
@@ -141,18 +171,38 @@ export function measureFreeText(a: mupdf.PDFAnnotation, page: mupdf.PDFPage) {
   const matrix = page.getTransform();
   const unit = Math.hypot(matrix[0], matrix[1]);
   const size = (a.getDefaultAppearance().size || 12) * unit;
+  const previous = imported ? glyphMetrics(a).glyphs : undefined;
   // Native regeneration can overwrite a normal appearance shared by a second annotation.
   a.getObject().delete("AP");
   a.setRect([0, 0, 100000, 100000]);
-  a.setContents(normalized(text));
+  const shown = normalized(text);
+  a.setContents(shown);
   a.update();
-  const { widths, ascent, descent } = glyphMetrics(a);
+  const native = glyphMetrics(a);
+  const explicit =
+    imported || !coversText(native, shown)
+      ? explicitGlyphs(
+          shown,
+          a.getDefaultAppearance().font,
+          native.glyphs,
+          imported?.font,
+          previous,
+        )
+      : undefined;
+  const widths = new Map(
+    Array.from(explicit ?? native.glyphs, ([c, g]) => [c, g.width]),
+  );
+  const { ascent, descent } = verticalMetrics(
+    explicit ? glyphSample(explicit, size) : a.toDisplayList(),
+  );
   a.setContents(text);
   a.setRect(rect);
   return {
     text,
     size,
     widths,
+    explicit,
+    imported,
     descent,
     layouts: new Map<number, { lines: string[]; height: number }>(),
     padding:
@@ -186,6 +236,7 @@ function layoutAtWidth(
   const cached = m.layouts.get(width);
   if (cached) return cached;
   const lines = wrapAtWidth(m, width);
+  if (m.explicit) return { lines, height: textHeight(m, lines) };
   const rect = a.getRect(),
     object = a.getObject(),
     border = object.get("BS");
@@ -194,7 +245,7 @@ function layoutAtWidth(
   // the same native text rectangle, including hard breaks and trailing blank lines.
   const leading = m.size * 1.2;
   const probeHeight = (m.text.length + 3) * leading;
-  const marker = m.text.match(/\S/u)?.[0] ?? ".";
+  const marker = normalized(m.text).match(/\S/u)?.[0] ?? ".";
   let baseline = 0;
   try {
     object.put("BS", { W: 0 });
@@ -248,6 +299,7 @@ function appearance(
   rect: mupdf.Rect,
   wrapped: string,
   padding: number,
+  metrics: TextMetrics,
 ) {
   const object = a.getObject(),
     contents = a.getContents(),
@@ -269,10 +321,15 @@ function appearance(
     rect[2] - padding,
     rect[3] - padding,
   ]);
-  a.setContents(wrapped);
   a.setColor([]);
-  a.update();
-  const source = object.get("AP", "N");
+  let source: mupdf.PDFObject;
+  if (metrics.explicit) {
+    source = glyphForm(doc, a, wrapped.split("\n"), metrics.explicit);
+  } else {
+    a.setContents(wrapped);
+    a.update();
+    source = object.get("AP", "N");
+  }
   if (!source.isStream())
     throw new Error("Die Textdarstellung konnte nicht erzeugt werden.");
   if (decoration) {
@@ -298,10 +355,45 @@ function appearance(
     null,
     mupdf.Matrix.identity,
     rawRect,
-    { XObject: { Text: source, ...(decoration ? { Box: decoration } : {}) } },
+    {
+      XObject: { Text: source, ...(decoration ? { Box: decoration } : {}) },
+      ...(metrics.imported
+        ? { Font: { [metrics.imported.key]: metrics.imported.resource } }
+        : {}),
+    },
     `q\n${paint}/Text Do\nQ\n`,
   );
   a.update();
+}
+
+/** Imported fields keep their chosen rectangle when editing the text or style. */
+export function updateFixedFreeText(
+  doc: mupdf.PDFDocument,
+  a: mupdf.PDFAnnotation,
+  page: mupdf.PDFPage,
+) {
+  const original = a.getContents();
+  const imported: ImportedFont | undefined = importedFreeTextFont(doc, a, page);
+  // Two foreign annotations may point at the same normal appearance.
+  if (!imported) a.getObject().delete("AP");
+  if (!original || (!imported && /^[ -~\r\n]*$/.test(original))) {
+    a.update();
+    return;
+  }
+  if (!imported && normalized(original) === original) {
+    // Preserve the producer's fixed-field layout when native regeneration already
+    // represents the text. Some MuPDF encodings substitute a dot for valid symbols.
+    a.update();
+    if (coversText(glyphMetrics(a), original)) return;
+  }
+  const rect = a.getRect();
+  const metrics = measureFreeText(doc, a, page, imported);
+  const rotation = pageToText(a, page);
+  const bounds = mupdf.Rect.transform(rect, rotation);
+  const [a0, a1] = page.getTransform();
+  metrics.padding = a.getBorderWidth() * Math.hypot(a0, a1);
+  const lines = wrapAtWidth(metrics, bounds[2] - bounds[0]);
+  appearance(doc, a, rect, lines.join("\n"), metrics.padding, metrics);
 }
 
 /** Size in visible page points; no CSS pixels or zoom state enter this path. */
@@ -314,7 +406,7 @@ export function sizeFreeText(
   const text = a.getContents();
   if (!text.trim())
     throw new Error("Bitte einen Text für den Textkommentar eingeben.");
-  const metrics = measureFreeText(a, page);
+  const metrics = measureFreeText(doc, a, page);
   const { size, widths, padding } = metrics;
   const bounds = page.getBounds();
   const usableWidth = bounds[2] - bounds[0] - 2 * PAGE_MARGIN;
@@ -354,6 +446,7 @@ export function sizeFreeText(
     [x, y, x + width, y + height],
     layout.lines.join("\n"),
     padding,
+    metrics,
   );
 }
 
@@ -364,7 +457,7 @@ export function updateAutoFreeText(
   page: mupdf.PDFPage,
   reflow = false,
 ) {
-  const metrics = measureFreeText(a, page);
+  const metrics = measureFreeText(doc, a, page);
   const rotation = pageToText(a, page);
   const rect = mupdf.Rect.transform(a.getRect(), rotation);
   const width = rect[2] - rect[0];
@@ -389,6 +482,7 @@ export function updateAutoFreeText(
     mupdf.Rect.transform(rect, mupdf.Matrix.invert(rotation)),
     (layout?.lines ?? wrapAtWidth(metrics, width)).join("\n"),
     metrics.padding,
+    metrics,
   );
 }
 
@@ -398,7 +492,7 @@ export function resizeFreeText(
   a: mupdf.PDFAnnotation,
   page: mupdf.PDFPage,
   drag: FreeTextDrag,
-  metrics = measureFreeText(a, page),
+  metrics = measureFreeText(doc, a, page),
 ) {
   const pageMatrix = page.getTransform();
   const rotation = pageToText(a, page);
@@ -480,6 +574,6 @@ export function resizeFreeText(
   const result = mupdf.Rect.transform(rect, mupdf.Matrix.invert(rotation));
   markAutoFreeText(a, true);
   a.getObject().put(HEIGHT_KEY, preferred);
-  appearance(doc, a, result, layout.lines.join("\n"), metrics.padding);
+  appearance(doc, a, result, layout.lines.join("\n"), metrics.padding, metrics);
   return a.getRect();
 }

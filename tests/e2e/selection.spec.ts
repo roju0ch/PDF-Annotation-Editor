@@ -101,6 +101,15 @@ for (const index of [0, 1]) {
     await page.mouse.down({ button: "middle" });
     await page.mouse.move(panStart.x + 20, panStart.y + 10);
     await page.mouse.up({ button: "middle" });
+    await expect
+      .poll(async () => {
+        const moved = await point(page, 110, 140, index);
+        return Math.max(
+          Math.abs(moved.x - panStart.x - 20),
+          Math.abs(moved.y - panStart.y - 10),
+        );
+      })
+      .toBeLessThan(0.5);
     await expect(page.getByTestId("selection-outline")).toHaveCount(3);
     await expect(
       page.getByRole("button", { name: "Rückgängig", exact: true }),

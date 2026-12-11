@@ -1,3 +1,4 @@
+import { freeTextFontResource, resolveFreeTextFont } from "./freeTextFonts";
 import * as mupdf from "mupdf";
 import { measureFreeText, resizeFreeText } from "./freeText";
 import type { FreeTextFrame, FreeTextPreviewRequest } from "./types";
@@ -10,7 +11,11 @@ export class FreeTextPreview {
   private annotation: mupdf.PDFAnnotation;
   private metrics: ReturnType<typeof measureFreeText>;
 
-  constructor(source: mupdf.PDFPage, original: mupdf.PDFAnnotation) {
+  constructor(
+    sourceDoc: mupdf.PDFDocument,
+    source: mupdf.PDFPage,
+    original: mupdf.PDFAnnotation,
+  ) {
     const sheet = this.doc.addPage([0, 0, 1, 1], 0, {}, "");
     for (const key of ["MediaBox", "CropBox", "Rotate", "UserUnit"]) {
       const value = source.getObject().getInheritable(key);
@@ -43,7 +48,19 @@ export class FreeTextPreview {
         if (value.isNull()) object.delete(key);
         else object.put(key, this.doc.graftObject(value));
       }
-      this.metrics = measureFreeText(this.annotation, this.page);
+      // DA resource names are local to the originating PDF.
+      const { key, resource } = freeTextFontResource(
+        sourceDoc,
+        original,
+        source,
+      );
+      if (!resource.isNull()) {
+        sheet.put("Resources", {
+          Font: { [key]: this.doc.graftObject(resource) },
+        });
+      }
+      resolveFreeTextFont(this.doc, this.annotation, this.page);
+      this.metrics = measureFreeText(this.doc, this.annotation, this.page);
       this.doc.enableJournal();
     } catch (error) {
       this.destroy();

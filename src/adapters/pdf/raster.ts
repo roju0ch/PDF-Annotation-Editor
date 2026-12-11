@@ -60,7 +60,7 @@ export class TileRasterizer {
         this.preview = {
           page: request.page,
           id: request.annotationId,
-          field: new FreeTextPreview(page, a),
+          field: new FreeTextPreview(this.doc, page, a),
         };
       }
       return this.preview.field.render(

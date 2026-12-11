@@ -64,7 +64,8 @@ import {
   TouchVelocity,
 } from "./core/touchMomentum";
 import {
-  fit,
+  viewForBox,
+  type ViewSetting,
   scrollAxis,
   scrollLimits,
   toWorld,
@@ -75,6 +76,7 @@ import {
 } from "./core/viewport";
 import "./style.css";
 const initial: View = { x: 24, y: 24, scale: 1 };
+const initialBox: Point = { x: 800, y: 600 };
 function inputTarget(target: EventTarget | null) {
   return (
     target instanceof HTMLElement &&
@@ -157,8 +159,36 @@ export default function App() {
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false);
   const [page, setPage] = useState(0),
-    [continuous, setContinuous] = useState(true),
-    [view, setView] = useState<View>(initial);
+    [continuous, setContinuous] = useState(true);
+  const [viewport, setViewport] = useState<{
+    box: Point;
+    setting: ViewSetting;
+  }>({
+    box: initialBox,
+    setting: { mode: "free", view: initial, box: initialBox },
+  });
+  const { box, setting } = viewport;
+  const view = useMemo(() => viewForBox(setting, box), [setting, box]);
+  const updateView = useCallback((update: (view: View, box: Point) => View) => {
+    setViewport(({ box, setting }) => {
+      const view = update(viewForBox(setting, box), box);
+      return { box, setting: { mode: "free", view, box } };
+    });
+  }, []);
+  const setPageFit = useCallback(
+    (page: PageInfo, top: number, onlyWidth = false) => {
+      setViewport(({ box }) => ({
+        box,
+        setting: {
+          mode: onlyWidth ? "width" : "page",
+          width: page.width,
+          height: page.height,
+          top,
+        },
+      }));
+    },
+    [],
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchMark, setSearchMark] = useState<SearchMark | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
@@ -171,8 +201,12 @@ export default function App() {
     const query = window.matchMedia(`(resolution: ${macPixelRatio}dppx)`);
     const sync = () => setMacPixelRatio(window.devicePixelRatio || 1);
     query.addEventListener("change", sync);
+    window.addEventListener("resize", sync);
     sync();
-    return () => query.removeEventListener("change", sync);
+    return () => {
+      query.removeEventListener("change", sync);
+      window.removeEventListener("resize", sync);
+    };
   }, [macDesktop, macPixelRatio]);
   const moving = macDesktop && view !== settledView;
   useEffect(() => {
@@ -183,7 +217,6 @@ export default function App() {
     );
     return () => window.clearTimeout(timer);
   }, [moving, view]);
-  const [box, setBox] = useState<Point>({ x: 800, y: 600 });
   const [rendering, setRendering] = useState(false);
   const [touchCoasting, setTouchCoasting] = useState(false);
   const offsets = useMemo(() => {
@@ -218,28 +251,30 @@ export default function App() {
   const invalidate = useCallback((structural = false) => {
     if (structural) setContentRevision((v) => v + 1);
   }, []);
-  const pageContext = useRef({ pages, page, continuous, box });
+  const pageContext = useRef({ pages, page, continuous });
   useEffect(() => {
-    pageContext.current = { pages, page, continuous, box };
-  }, [pages, page, continuous, box]);
-  const pagesChanged = useCallback((next: PageInfo[], focusPage?: number) => {
-    const cur = pageContext.current;
-    const positions = new Map(next.map((p, i) => [p.id, i]));
-    // Keep the current page, or its first surviving successor after deletion.
-    const successor = cur.pages
-      .slice(cur.page)
-      .find((p) => positions.has(p.id));
-    const index =
-      focusPage ?? (successor ? positions.get(successor.id)! : next.length - 1);
-    setPages(next);
-    setPage(index);
-    const fitted = fit(next[index].width, next[index].height, cur.box);
-    if (cur.continuous)
-      fitted.y -=
-        next.slice(0, index).reduce((sum, p) => sum + p.height + 24, 0) *
-        fitted.scale;
-    setView(fitted);
-  }, []);
+    pageContext.current = { pages, page, continuous };
+  }, [pages, page, continuous]);
+  const pagesChanged = useCallback(
+    (next: PageInfo[], focusPage?: number) => {
+      const cur = pageContext.current;
+      const positions = new Map(next.map((p, i) => [p.id, i]));
+      // Keep the current page, or its first surviving successor after deletion.
+      const successor = cur.pages
+        .slice(cur.page)
+        .find((p) => positions.has(p.id));
+      const index =
+        focusPage ??
+        (successor ? positions.get(successor.id)! : next.length - 1);
+      setPages(next);
+      setPage(index);
+      const top = cur.continuous
+        ? next.slice(0, index).reduce((sum, p) => sum + p.height + 24, 0)
+        : 0;
+      setPageFit(next[index], top);
+    },
+    [setPageFit],
+  );
   const name = fileInfo.fileName;
   const annotation = useAnnotations(
     client,
@@ -308,7 +343,7 @@ export default function App() {
         }
       }
       setPage(mark.page);
-      setView(({ scale }) => {
+      updateView(({ scale }, box) => {
         const fits =
           (right - left) * scale <= box.x && (bottom - top) * scale <= box.y;
         const first = mark.quads[0];
@@ -321,7 +356,7 @@ export default function App() {
         return { scale, x: box.x / 2 - x * scale, y: box.y / 2 - y * scale };
       });
     },
-    [box, pages, tops],
+    [pages, tops, updateView],
   );
   const pdfText = usePdfText(
     textMode,
@@ -397,18 +432,13 @@ export default function App() {
   useLayoutEffect(() => {
     current.current = { box, pages, scrollLayout, view };
   }, [box, pages, scrollLayout, view]);
-  const updateView = useCallback((fn: (v: View) => View) => {
-    setView(fn);
-  }, []);
   const fitPage = useCallback(
     (i: number, width = false, mode = continuous) => {
       if (!pages[i]) return;
       cancelTouchMomentum.current();
-      const next = fit(pages[i].width, pages[i].height, box, width);
-      next.y -= (mode ? offsets[i] : 0) * next.scale;
-      updateView(() => next);
+      setPageFit(pages[i], mode ? offsets[i] : 0, width);
     },
-    [pages, box, offsets, continuous, updateView],
+    [pages, offsets, continuous, setPageFit],
   );
   const navigate = (i: number) => {
     setPage(i);
@@ -488,9 +518,15 @@ export default function App() {
   };
   useEffect(() => {
     const el = stage.current!;
-    const observer = new ResizeObserver(([entry]) =>
-      setBox({ x: entry.contentRect.width, y: entry.contentRect.height }),
-    );
+    const observer = new ResizeObserver(([entry]) => {
+      const next = { x: entry.contentRect.width, y: entry.contentRect.height };
+      if (next.x <= 0 || next.y <= 0) return;
+      setViewport((previous) =>
+        previous.box.x === next.x && previous.box.y === next.y
+          ? previous
+          : { ...previous, box: next },
+      );
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -1192,14 +1228,7 @@ export default function App() {
       setPage(0);
       setContinuous(true);
       setRendering(false);
-      // The search panel closes with the previous document. Fit to the whole workspace.
-      const workspace = stage.current!.parentElement!;
-      updateView(() =>
-        fit(infos[0].width, infos[0].height, {
-          x: workspace.clientWidth,
-          y: workspace.clientHeight,
-        }),
-      );
+      setPageFit(infos[0], 0);
       if (
         (document.activeElement === document.body ||
           document.activeElement === fileInput.current ||

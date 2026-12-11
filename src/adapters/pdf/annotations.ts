@@ -1,3 +1,4 @@
+import { freeTextFontKey, resolveFreeTextFont } from "./freeTextFonts";
 import {
   pageEditingReason,
   pageLabels,
@@ -15,6 +16,7 @@ import {
   isAutoFreeText,
   markAutoFreeText,
   preferredTextHeight,
+  updateFixedFreeText,
   resizeFreeText,
   sizeFreeText,
   updateAutoFreeText,
@@ -30,6 +32,14 @@ import type {
 } from "../../core/annotations/model";
 const supported = (s: string): s is AnnotationKind =>
   ["Ink", "Text", "FreeText", "Stamp"].includes(s);
+function setContents(a: mupdf.PDFAnnotation, contents: string) {
+  a.setContents(contents);
+  // The WASM string bridge terminates at NUL and cannot carry lone surrogates.
+  if (a.getContents() !== contents)
+    throw new Error(
+      "Der Text enthält ein ungültiges Unicode-Zeichen oder ein Nullzeichen und kann nicht verlustfrei gespeichert werden.",
+    );
+}
 const finite = (n: number, min: number, max: number) => {
   if (!Number.isFinite(n) || n < min || n > max)
     throw new Error("Wert außerhalb des zulässigen Bereichs.");
@@ -110,6 +120,7 @@ function updateAnnotation(
   page: mupdf.PDFPage,
   reflow = false,
 ) {
+  resolveFreeTextFont(doc, a, page);
   if (isAutoFreeText(a)) {
     if (reflow && preferredTextHeight(a) === undefined) {
       const rect = a.getRect();
@@ -119,6 +130,10 @@ function updateAnnotation(
       );
       sizeFreeText(doc, a, page, [rect[0], rect[1]]);
     } else updateAutoFreeText(doc, a, page, reflow);
+    return;
+  }
+  if (a.getType() === "FreeText") {
+    updateFixedFreeText(doc, a, page);
     return;
   }
   if (a.getType() === "Stamp") {
@@ -358,7 +373,7 @@ export class AnnotationEditor {
             const a = p.createAnnotation("Stamp");
             id = a.getObject().asIndirect();
             a.setRect(mupdf.Rect.transform(c.rect, matrix));
-            a.setContents(c.contents);
+            setContents(a, c.contents);
             a.setFlags(mupdf.PDFAnnotation.IS_PRINT);
             // MuPDF.js 1.28.6 declares StampImage but its intent setter writes null.
             a.getObject().put("IT", this.doc.newName("StampImage"));
@@ -389,7 +404,7 @@ export class AnnotationEditor {
           finite(c.fontSize, 6, 96);
           const a = p.createAnnotation(c.kind);
           id = a.getObject().asIndirect();
-          a.setContents(c.contents);
+          setContents(a, c.contents);
           a.setColor(
             c.kind === "FreeText"
               ? c.backgroundColor == null
@@ -590,6 +605,7 @@ export class AnnotationEditor {
             )
               throw new Error("Ungültiger Textfeldgriff.");
             checkPoint(c.drag.offset);
+            resolveFreeTextFont(this.doc, a, p);
             resizeFreeText(this.doc, a, p, c.drag);
           } else if (c.action === "erase") {
             if (item.type !== "Ink")
@@ -609,11 +625,12 @@ export class AnnotationEditor {
               id = null;
             }
           } else {
+            resolveFreeTextFont(this.doc, a, p);
             const patch = c.patch;
             if (patch.contents !== undefined) {
               if (patch.contents.length > 10000)
                 throw new Error("Text ist zu lang.");
-              a.setContents(patch.contents);
+              setContents(a, patch.contents);
             }
             if (patch.rect) {
               if (item.type !== "Stamp")
@@ -634,7 +651,11 @@ export class AnnotationEditor {
               const color = rgb(patch.color);
               if (item.type === "FreeText") {
                 const da = a.getDefaultAppearance();
-                a.setDefaultAppearance(da.font || "Helv", da.size || 14, color);
+                a.setDefaultAppearance(
+                  freeTextFontKey(a) || "Helv",
+                  da.size || 14,
+                  color,
+                );
               } else a.setColor(color);
             }
             if (patch.width !== undefined) {
@@ -647,7 +668,7 @@ export class AnnotationEditor {
                 throw new Error("Schriftgröße gilt nur für Textfelder.");
               const da = a.getDefaultAppearance();
               a.setDefaultAppearance(
-                da.font || "Helv",
+                freeTextFontKey(a) || "Helv",
                 finite(patch.fontSize, 6, 96),
                 da.color,
               );
