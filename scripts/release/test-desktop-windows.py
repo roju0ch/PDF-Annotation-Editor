@@ -228,6 +228,7 @@ def run(app):
                 while not resize_report.exists() and time.monotonic() < deadline:
                     time.sleep(0.1)
                 outcome = json.loads(resize_report.read_text(encoding="utf-8"))
+                print(stderr.read_text(errors="replace")[-6000:])
                 if "error" in outcome:
                     raise RuntimeError(outcome["error"])
                 print("::notice title=WKWebView PDF resize::" + json.dumps(outcome))

@@ -94,6 +94,22 @@ for (const index of [0, 1]) {
     await expect(
       page.getByText("3 Markierungen ausgewählt", { exact: true }),
     ).toBeVisible();
+    await page.evaluate(() => {
+      const stage = document.querySelector<HTMLElement>(".stage")!, world = stage.querySelector<HTMLElement>(".world")!, sheet = stage.querySelector<HTMLElement>(".sheet")!;
+      const record = (what:string) => {
+        const b=stage.getBoundingClientRect(), s=sheet.getBoundingClientRect();
+        const row = {what, stage:[b.x,b.y,b.width,b.height], sheet:[s.x,s.y,s.width,s.height], transform:world.style.transform,
+          scroll:[stage.scrollLeft,stage.scrollTop,window.scrollX,window.scrollY], message:document.querySelector(".error")?.textContent, focus:document.activeElement?.tagName};
+        console.info("pan-probe",JSON.stringify(row));
+      };
+      new ResizeObserver(()=>record("resize")).observe(stage);
+      new MutationObserver(()=>record("world-style")).observe(world,{attributes:true,attributeFilter:["style"]});
+      for(const e of ["scroll","pointerdown","pointerup","pointermove","paste"]) document.addEventListener(e,(ev)=>{
+        const p=ev as PointerEvent;record(e+" "+p.clientX+","+p.clientY+" target="+(ev.target as HTMLElement)?.className);
+      },true);
+      record("menu-open");
+    });
+    page.on("console", m=>{ if(m.text().startsWith("pan-probe")) console.log(m.text()); });
     await closeMenu(page);
     // Panning with a group selected must not move the annotations or lose selection.
     const panStart = await point(page, 110, 140, index);
