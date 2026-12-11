@@ -1,0 +1,99 @@
+name: Firefox Unicode diagnosis (issue 43)
+on:
+  push:
+    branches: [diagnostics/issue-43-firefox-unicode]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PLAYWRIGHT_BROWSER: firefox
+      DEBUG: pw:browser
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps firefox
+      - run: node scripts/fixtures.mjs
+      - name: Minimal Firefox reproduction without PDF application
+        id: minimal
+        continue-on-error: true
+        run: |
+          node --input-type=module <<'JS'
+          import { firefox } from '@playwright/test';
+          import assert from 'node:assert/strict';
+          const browser = await firefox.launch();
+          try {
+            for (const copy of [false, true]) {
+              const context = await browser.newContext();
+              try {
+                const page = await context.newPage();
+                page.on('crash', () => console.log('PAGE CRASH, copy=' + copy));
+                await page.setContent('<textarea></textarea>');
+                const input = page.locator('textarea');
+                await input.evaluate(el => {
+                  el.addEventListener('keydown', e => {
+                    if (e.key === 'Escape') el.dataset.composing = String(e.isComposing);
+                  });
+                });
+                if (copy) {
+                  await input.fill('é è ê à â ç ô ï ë œ\nØ ⌀ ± ² ³ ° ≥ ≤ × µ\n« » – — • ’ … €\n中文');
+                  await input.press('ControlOrMeta+a');
+                  await input.press('ControlOrMeta+c');
+                  await input.fill('');
+                }
+                await input.pressSequentially('Plan ');
+                console.log('Before dispatchEvent, copy=' + copy);
+                await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+                assert.equal(await input.getAttribute('data-composing'), 'true');
+                console.log('PASS minimal probe, copy=' + copy);
+              } finally {
+                await context.close();
+              }
+            }
+          } finally {
+            await browser.close();
+          }
+          JS
+      - name: Original Unicode PDF tests isolated without modifications
+        id: original
+        continue-on-error: true
+        run: npm run test:e2e -- tests/e2e/free-text-unicode.spec.ts
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-original
+      - name: Compare explicit DOM KeyboardEvent if original fails
+        id: alternative
+        if: steps.original.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('tests/e2e/free-text-unicode.spec.ts')
+          src = p.read_text()
+          old = 'await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });'
+          new = '''await input.evaluate((el) => {
+                const event = new KeyboardEvent("keydown", {
+                  key: "Escape", isComposing: true, bubbles: true, cancelable: true, composed: true
+                });
+                if (!event.isComposing) throw new Error("Composition flag missing");
+                el.dispatchEvent(event);
+              });'''
+          assert src.count(old) == 1
+          p.write_text(src.replace(old, new))
+          PY
+          npm run test:e2e -- tests/e2e/free-text-unicode.spec.ts
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-alternative
+      - name: Report diagnostic outcomes
+        if: always()
+        run: |
+          echo "Minimal reproduction: ${{ steps.minimal.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Original isolated test: ${{ steps.original.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Alternative event construction: ${{ steps.alternative.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${{ steps.original.outcome }}" = success
+          test "${{ steps.minimal.outcome }}" = success
