@@ -2,6 +2,8 @@
 
 Eine lokale Entwicklungsumgebung beim Projektinhaber ist nicht erforderlich. GitHub Actions installiert die Compiler, baut die App und stellt herunterladbare Installationsdateien bereit. Der Browser-/Pages-Workflow bleibt erhalten.
 
+Freigegebene Installer stehen ohne GitHub-Konto in der [Downloadtabelle mit macOS-Installationsanleitung](../README.md#downloads). Ältere Versionen, ihre Prüfsummen, Plattform-Manifeste und der zugehörige Quellcode bleiben im [öffentlichen Release-Archiv](https://github.com/roju0ch/PDF-Annotation-Editor/releases).
+
 ## Pakete und Bedienung ohne Compiler
 
 | Plattform           | Paket         | Installation / Voraussetzung                                                                                                                                                               |
@@ -29,11 +31,20 @@ Nach dem Merge kann **Actions → Test release pipeline → Run workflow** alle 
 2. Nach grünen Tests/Review mergen. Für den ersten Durchlauf ist `0.1.0` vorgesehen. Erlaubt sind ausschließlich `0.x.y` mit Minor/Patch bis 999. Eine spätere stabile 1.x-Veröffentlichung erfordert eine bewusste Änderung des Workflows.
 3. Das Tag **v0.1.0** ausdrücklich freigeben und von Codex in der Cloud auf dem gewünschten freigegebenen `main`-Commit erstellen und pushen lassen. Dafür braucht der Eigentümer kein lokales Git. Noch kein Tag im Rahmen des Infrastruktur-PR erzeugen.
 4. Der Tag-Push startet dieselben Browserprüfungen sowie alle Paket-Builds. Validierung lehnt unpassende Versionen und Commits außerhalb der `main`-Historie ab. Ein Tag allein umgeht keine fehlgeschlagenen Tests.
-5. Erst wenn alle Jobs erfolgreich sind, erhält ausschließlich der Veröffentlichungsjob `contents: write`. Er lädt die Installer aus demselben Lauf, prüft Version/Commit/Inventar und SHA-256 jedes Pakets, erstellt zunächst einen Draft und veröffentlicht danach ausschließlich als **Prerelease**, **nicht Latest**. Die Quellcode-Archive gehören zum selben Git-Tag; die AGPL-Lizenz wird auch den Desktop-Paketen beigelegt.
+5. Erst nach erfolgreichen Prüfungen und Plattform-Builds lädt der Job `publish` die Installer desselben Laufs. Er prüft Version, Commit, Inventar und SHA-256 jedes Pakets, erstellt einen Entwurf und veröffentlicht ihn als **Vorabversion** mit deaktiviertem **Latest**. Die Quellcode-Archive gehören zum selben Git-Tag. Die Desktop-Pakete enthalten die AGPL-Lizenz.
+6. Anschließend prüft der Job `downloads` die öffentlichen Installer und öffnet oder aktualisiert einen Pull Request für den Downloadabschnitt der README. Mit dem Review und Merge dieses PR werden die Links auf der Projektstartseite sichtbar.
 
 Kein automatisches Merge und keine stabile Veröffentlichung. `v1.*` startet diesen Workflow nicht. PRs und manuelle Builds haben keinen Veröffentlichungspfad. Veröffentlichte Versionen werden nicht überschrieben. Nach einem Fehler im Upload kann ein unvollständiger Draft verbleiben: prüfen, diesen Draft löschen (nicht das Tag) und den fehlgeschlagenen Lauf erneut starten. Bestehende öffentliche Releases bleiben unangetastet.
 
 Unter **Settings → Rules → Rulesets** empfiehlt sich eine Tag-Regel für `v*`, die Erstellung auf freigabeberechtigte Personen beschränkt und Änderung/Löschung verbietet. Branchschutz/Review für `main` verwenden. Diese Repository-Regeln werden durch den PR nicht automatisch verändert. Ein mit dem normalen Workflow-`GITHUB_TOKEN` gepushtes Tag löst keinen weiteren Workflow aus; Tags deshalb durch einen berechtigten Menschen/Codex-Zugang erstellen, nicht über einen solchen Bot-Token. Eine GitHub-Release-Seite vorab manuell zu veröffentlichen ist nicht Teil dieses Ablaufs.
+
+### Welche Version erscheint in der README?
+
+Es gilt die numerisch höchste veröffentlichte Vorabversion mit einem gültigen `v0.x.y`-Tag und dem vollständigen Release-Inventar. Dieses umfasst sechs versionierte Installer für fünf Plattform-/Architektur-Kombinationen, die zugehörigen fünf Manifeste und `SHA256SUMS.txt`. Alle Dateien müssen von GitHub als vollständig hochgeladen gemeldet sein. Entwürfe, unvollständige Versionen und stabile Releases sind von der Auswahl ausgeschlossen. Vor dem Schreiben prüft der Job die sechs von GitHub gemeldeten, taggebundenen Installer-URLs mit anonymen HTTP-Anfragen. Ein Zugriffsfehler lässt die bisherige Tabelle stehen.
+
+Alle Tags teilen sich für die README einen serialisierten Job und den reservierten PR-Branch `automation/release-downloads`. Jeder Lauf liest das Release-Archiv erneut und berücksichtigt die Version auf `main` sowie im ausstehenden Vorschlag. Auch ein verspäteter Lauf kann so keine ältere Version eintragen. Eine Wiederholung verwendet das bereits vollständig veröffentlichte Release und den vorhandenen PR. Bei einem Fehler nach erfolgreicher Veröffentlichung genügt **Re-run failed jobs**.
+
+Der Tag-Job `publish` erhält `contents: write`. Nur der nachgelagerte README-Job erhält zusätzlich `pull-requests: write`. Er schreibt ausschließlich auf den reservierten PR-Branch. Für automatische Vorschläge muss GitHub unter **Settings → Actions → General → Workflow permissions** die Option **Allow GitHub Actions to create and approve pull requests** erlauben. Der Job erstellt Vorschläge, das Review erfolgt durch einen Menschen. Ist die Option gesperrt, lässt sich der bereits gepushte Branch in GitHub manuell als PR gegen `main` öffnen. Erforderliche Reviews und Prüfungen gelten wie bei anderen PRs. Nur ein neuer freigegebener Tag oder die Wiederholung seines Laufs kann den Veröffentlichungspfad auslösen.
 
 ## Signierung und Notarisierung
 
@@ -51,7 +62,7 @@ Der Windows-Job importiert das Zertifikat in den kurzlebigen Benutzer-Zertifikat
 
 ### macOS
 
-Apple Developer Program, **Developer ID Application**-Zertifikat samt privatem Schlüssel und Berechtigung für Notarisierung erforderlich:
+Die öffentlichen macOS-Testversionen werden ohne kostenpflichtige Apple-Mitgliedschaft verteilt. Die [Installation mit Gatekeeper-Freigabe](../README.md#downloads) gilt für die Intel- und die Apple-Silicon-DMG. Die bereits vorhandene optionale Developer-ID-Konfiguration würde eine entsprechende Apple-Mitgliedschaft, ein **Developer ID Application**-Zertifikat samt privatem Schlüssel und die Berechtigung zur Notarisierung voraussetzen.
 
 - `APPLE_CERTIFICATE`: P12, einzeilig Base64.
 - `APPLE_CERTIFICATE_PASSWORD`: P12-Passwort.

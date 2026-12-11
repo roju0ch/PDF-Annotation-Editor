@@ -17,7 +17,7 @@
     "test:e2e": "playwright test",
     "poc": "node scripts/annotation-poc.mjs",
     "tauri": "tauri",
-    "test:release": "node --test scripts/release/guards.test.mjs"
+    "test:release": "node --test scripts/release/guards.test.mjs scripts/release/downloads.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.4",

@@ -117,11 +117,21 @@ test("tag/version mismatch fails before building or publishing", () => {
 test("pull requests and manual runs cannot publish; missing artifacts block tag publication", () => {
   const f = fixture("0.1.0");
   try {
-    for (const event of ["pull_request", "workflow_dispatch"])
+    for (const event of ["pull_request", "workflow_dispatch"]) {
       assert.match(
         run(publish, f.dir, event, "refs/tags/v0.1.0").stderr,
         /Publication is restricted/,
       );
+      assert.match(
+        run(
+          resolve("scripts/release/update-downloads.mjs"),
+          f.dir,
+          event,
+          "refs/tags/v0.1.0",
+        ).stderr,
+        /README publication requires an approved v0.x.y tag push/,
+      );
+    }
     const result = run(publish, f.dir, "push", "refs/tags/v0.1.0");
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /windows-x64.json/);

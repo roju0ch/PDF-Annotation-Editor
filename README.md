@@ -2,6 +2,32 @@
 
 Ein lokaler PDF-Viewer und Annotationsprototyp mit React, TypeScript und MuPDF.js. PDFs werden ausschließlich auf Ihrem Gerät verarbeitet. Es gibt keinen Upload, kein Konto und keine Telemetrie.
 
+## Downloads
+
+[Im Browser öffnen](https://roju0ch.github.io/PDF-Annotation-Editor/) · [Öffentliches Release-Archiv](https://github.com/roju0ch/PDF-Annotation-Editor/releases)
+
+<!-- release-downloads:start -->
+
+Die erste öffentliche Testversion steht noch aus. Nach ihrer Freigabe erscheinen hier die geprüften Installer für Windows, Linux, Android und macOS.
+
+<!-- release-downloads:end -->
+
+**Installation auf macOS (Intel und Apple Silicon)**
+
+Beide DMGs werden kostenlos verteilt. Die reguläre Developer-ID-Signierung und Notarisierung setzen in der Regel eine kostenpflichtige Apple-Developer-Mitgliedschaft voraus, auf die dieses Projekt verzichtet.
+
+1. Das passende DMG öffnen und **PDF Viewer** in **Programme** ziehen. Die App von dort starten.
+2. Falls Gatekeeper den Start blockiert, in **Systemeinstellungen → Datenschutz & Sicherheit** bei **PDF Viewer** die Option **Dennoch öffnen** wählen und bestätigen.
+3. Wer dem DMG aus dem offiziellen Release-Archiv vertraut, kann die App alternativ mit diesem Terminalbefehl freigeben.
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/PDF Viewer.app"
+   ```
+
+Der Befehl entfernt die Quarantänekennzeichnung nur für dieses App-Bundle. Das ersetzt keine Apple-Verifizierung. Nach einem Update kann die Freigabe erneut nötig sein.
+
+**Windows** kann bei einem unsignierten Installer eine SmartScreen-Warnung anzeigen. **Android** erhält eine Test-APK. Bei einem neuen temporären Testschlüssel zuerst die eigenen PDFs sichern und die alte Test-App deinstallieren. Auf dem **iPad** steht die Browser-Vorschau zur Verfügung. Für registrierte Geräte gibt es eine [Anleitung zur privaten Ad-Hoc-Installation](docs/IPADOS.md#auf-einem-ipad-installieren).
+
 ## Im Browser ausprobieren
 
 Die [Browser-Vorschau](https://roju0ch.github.io/PDF-Annotation-Editor/) zeigt den zuletzt freigegebenen Stand auf `main` und wird durch den Workflow **Browser preview** auf GitHub Pages bereitgestellt. Der Viewer-Grundstand ist in [docs/VALIDATION.md](docs/VALIDATION.md) dokumentiert; der Annotationsschritt in [docs/ANNOTATIONS.md](docs/ANNOTATIONS.md). Neue Funktionen eines offenen PR erscheinen erst nach dessen Merge. Die Webseite enthält nur App-Dateien, keine von Ihnen geöffneten PDFs. Zum ersten Laden wird Internet benötigt; eine installierbare Offline-PWA ist noch nicht enthalten.

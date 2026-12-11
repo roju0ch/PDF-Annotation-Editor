@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join, extname } from "node:path";
 import { createHash } from "node:crypto";
+import { installerName } from "./inventory.mjs";
 const [root, target, formats] = process.argv.slice(2);
 if (!root || !/^[a-z0-9-]+$/.test(target) || !formats)
   throw Error(
@@ -28,7 +29,7 @@ const entries = extensions.map((ext) => {
   const matches = files.filter((p) => extname(p) === "." + ext);
   if (matches.length !== 1)
     throw Error(`Expected one ${ext}, found ${matches.length}`);
-  const name = `PDF-Annotation-Editor_${version}_${target}.${ext}`;
+  const name = installerName(version, target, ext);
   const bytes = readFileSync(matches[0]);
   copyFileSync(matches[0], join("release-assets", name));
   return {
