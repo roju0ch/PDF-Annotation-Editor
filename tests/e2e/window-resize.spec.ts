@@ -60,11 +60,26 @@ for (const native of [false, true]) {
           return Math.abs(g.scale - (g.w - 48) / 400);
         })
         .toBeLessThan(0.002);
+      const fitted = await geometry(page, 1);
       await viewAction(page, "Vergrößern");
+      await expect
+        .poll(async () => (await geometry(page, 1)).scale)
+        .toBeCloseTo(fitted.scale * 1.2, 2);
+      const zoomed = await geometry(page, 1);
       await page.mouse.move(450, 380);
       await page.mouse.down({ button: "middle" });
       await page.mouse.move(402, 355);
       await page.mouse.up({ button: "middle" });
+      // The pointer event and the following React commit can land in different frames.
+      await expect
+        .poll(async () => {
+          const g = await geometry(page, 1);
+          return Math.max(
+            Math.abs((g.x - zoomed.x) * zoomed.scale - 48),
+            Math.abs((g.y - zoomed.y) * zoomed.scale - 25),
+          );
+        })
+        .toBeLessThan(0.4);
       const anchor = await geometry(page, 1);
       for (const size of [
         { width: 910, height: 750 },
@@ -76,6 +91,7 @@ for (const native of [false, true]) {
           .poll(async () => {
             const g = await geometry(page, 1);
             return Math.max(
+              Math.abs(g.w - size.width),
               Math.abs(
                 g.scale -
                   anchor.scale * Math.min(g.w / anchor.w, g.h / anchor.h),
@@ -88,7 +104,11 @@ for (const native of [false, true]) {
       }
     }
     await viewAction(page, "Vorherige Seite");
+    const full = await geometry(page, 0);
     await page.keyboard.press("Control+f");
+    await expect
+      .poll(async () => (await geometry(page, 0)).w)
+      .toBeLessThan(full.w);
     await expect
       .poll(async () => {
         const g = await geometry(page, 0);

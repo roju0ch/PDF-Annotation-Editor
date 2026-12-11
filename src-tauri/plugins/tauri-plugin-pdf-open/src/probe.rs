@@ -4,6 +4,9 @@
 //! explicitly opts in through an absolute report-file environment variable and
 //! opens synthetic documents only; there is no JavaScript filesystem command.
 
+#[cfg(target_os = "macos")]
+mod resize;
+
 use std::{
     fs::{self, OpenOptions},
     io::Write,
@@ -88,6 +91,25 @@ pub fn record<R: Runtime>(
                 titles.get(label).and_then(serde_json::Value::as_str) == Some(expected.as_str())
             })
         });
+    #[cfg(target_os = "macos")]
+    if titles_settled
+        && labels.len() == 2
+        && object
+            .get("windows")
+            .and_then(|v| v.as_array())
+            .is_some_and(|rows| {
+                rows.len() == 2
+                    && rows
+                        .iter()
+                        .all(|r| r["hasDocument"] == true && r["busy"] == false)
+            })
+    {
+        resize::start(
+            windows[&labels[0]].clone(),
+            windows[&labels[1]].clone(),
+            path.clone(),
+        );
+    }
     object.insert("schemaVersion".into(), 1.into());
     object.insert("pid".into(), std::process::id().into());
     object.insert("actualWindowLabels".into(), labels.into());

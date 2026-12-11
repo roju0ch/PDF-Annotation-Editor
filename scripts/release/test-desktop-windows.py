@@ -222,6 +222,15 @@ def run(app):
             second_window = ready(warm, second.name, 1)[0]
             if first_window["label"] != first_label or first_label == second_window["label"]:
                 raise RuntimeError("The second PDF replaced or reused the first document window")
+            if mac:
+                resize_report = report.with_suffix(".resize.json")
+                deadline = time.monotonic() + 40
+                while not resize_report.exists() and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                outcome = json.loads(resize_report.read_text(encoding="utf-8"))
+                if "error" in outcome:
+                    raise RuntimeError(outcome["error"])
+                print("::notice title=WKWebView PDF resize::" + json.dumps(outcome))
             delivery = "LaunchServices" if mac else "single-instance argv handoff"
             print(
                 "::notice title=Desktop PDF document windows::"
