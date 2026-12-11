@@ -69,6 +69,7 @@ export function FreeTextDialog({
       tabIndex={-1}
       onKeyDown={(event) => {
         if (
+          event.nativeEvent.isComposing ||
           event.key !== "Tab" ||
           event.ctrlKey ||
           event.metaKey ||

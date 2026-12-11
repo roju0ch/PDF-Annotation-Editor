@@ -25,7 +25,13 @@ function dismissMenu(target: string) {
 export function useMenuKeyboard(onEscape: (event: KeyboardEvent) => boolean) {
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229
+      )
+        return;
       if (document.querySelector(".free-text-dialog[open]")) {
         if (onEscape(event)) event.preventDefault();
         return;

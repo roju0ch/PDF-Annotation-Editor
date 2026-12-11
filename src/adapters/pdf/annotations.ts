@@ -1,3 +1,4 @@
+import { freeTextFontKey, resolveFreeTextFont } from "./freeTextFonts";
 import {
   pageEditingReason,
   pageLabels,
@@ -15,7 +16,7 @@ import {
   isAutoFreeText,
   markAutoFreeText,
   preferredTextHeight,
-  resolveFreeTextFont,
+  updateFixedFreeText,
   resizeFreeText,
   sizeFreeText,
   updateAutoFreeText,
@@ -121,6 +122,10 @@ function updateAnnotation(
       );
       sizeFreeText(doc, a, page, [rect[0], rect[1]]);
     } else updateAutoFreeText(doc, a, page, reflow);
+    return;
+  }
+  if (a.getType() === "FreeText") {
+    updateFixedFreeText(doc, a, page);
     return;
   }
   if (a.getType() === "Stamp") {
@@ -638,7 +643,11 @@ export class AnnotationEditor {
               const color = rgb(patch.color);
               if (item.type === "FreeText") {
                 const da = a.getDefaultAppearance();
-                a.setDefaultAppearance(da.font || "Helv", da.size || 14, color);
+                a.setDefaultAppearance(
+                  freeTextFontKey(a) || "Helv",
+                  da.size || 14,
+                  color,
+                );
               } else a.setColor(color);
             }
             if (patch.width !== undefined) {
@@ -651,7 +660,7 @@ export class AnnotationEditor {
                 throw new Error("Schriftgröße gilt nur für Textfelder.");
               const da = a.getDefaultAppearance();
               a.setDefaultAppearance(
-                da.font || "Helv",
+                freeTextFontKey(a) || "Helv",
                 finite(patch.fontSize, 6, 96),
                 da.color,
               );

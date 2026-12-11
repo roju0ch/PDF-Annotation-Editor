@@ -43,7 +43,7 @@ function appearance(doc: mupdf.PDFDocument, page: number, id: number) {
   const p = doc.loadPage(page);
   const a = p.getAnnotations().find((a) => a.getObject().asIndirect() === id)!;
   const list = a.toDisplayList(),
-    text = list.toStructuredText({});
+    text = list.toStructuredText("preserve-ligatures");
   try {
     const quads: number[][] = [];
     text.walk({
@@ -583,6 +583,204 @@ describe("native FreeText corner resizing", () => {
 });
 
 describe("FreeText text and font fidelity", () => {
+  it("renders composed and decomposed umlauts with the historical Helvetica pixels", () => {
+    // Same synthetic PDF, point, 14 pt, fill and 2x RGB render as PR #32.
+    const source = new mupdf.Image(
+      readFileSync("docs/images/issue39-helvetica.png"),
+    );
+    const reference = source.toPixmap();
+    try {
+      for (const form of ["NFC", "NFD"] as const) {
+        const { doc, editor } = setup();
+        const contents = "Grösse ändern – Türöffnung".normalize(form);
+        const id = create(editor, doc, contents, 0, 30, 82);
+        const page = doc.loadPage(0),
+          a = page
+            .getAnnotations()
+            .find((a) => a.getObject().asIndirect() === id)!;
+        const pix = a.toPixmap(
+          mupdf.Matrix.scale(2, 2),
+          mupdf.ColorSpace.DeviceRGB,
+          false,
+        );
+        try {
+          expect([pix.getWidth(), pix.getHeight()]).toEqual([
+            reference.getWidth(),
+            reference.getHeight(),
+          ]);
+          expect(
+            Buffer.from(pix.getPixels()).equals(
+              Buffer.from(reference.getPixels()),
+            ),
+          ).toBe(true);
+          expect(a.getContents()).toBe(contents);
+          writeFileSync(
+            "artifacts/issue39-helvetica-" + form + ".pdf",
+            editor.export(),
+          );
+        } finally {
+          pix.destroy();
+          page.destroy();
+          doc.destroy();
+        }
+      }
+    } finally {
+      reference.destroy();
+      source.destroy();
+    }
+  });
+  const samples = [
+    "ä ö ü Ä Ö Ü ß\nGrösse ändern – Türöffnung",
+    "é è ê à â ç ô ï ë œ".normalize("NFD"),
+    "Grösse ändern – Türöffnung".normalize("NFD"),
+    "Ø ⌀ ± ² ³ ° ≥ ≤ × µ\n⌀ 20 mm; 12 m²; 3 m³; ≥ 90°; ± 5 mm",
+    "« » – — • ’ … €\noffice ≥ 90°\n中文 ﬁ",
+  ];
+  it.each(samples)(
+    "keeps original Contents and complete native glyphs for %j",
+    (contents) => {
+      const { doc, editor } = setup();
+      try {
+        const id = create(editor, doc, "Entwurf");
+        editor.apply({ action: "update", page: 0, id, patch: { contents } });
+        const canonical = (s: string) => s.normalize("NFC").replace(/\s/g, "");
+        const check = (file: mupdf.PDFDocument, page: number, key: number) => {
+          const ap = appearance(file, page, key);
+          expect(canonical(ap.text)).toBe(canonical(contents));
+          for (const q of ap.quads) {
+            for (const [i, n] of q.entries()) {
+              expect(n).toBeGreaterThanOrEqual(ap.rect[i % 2] - 0.01);
+              expect(n).toBeLessThanOrEqual(ap.rect[(i % 2) + 2] + 0.01);
+            }
+          }
+          const p = file.loadPage(page);
+          try {
+            expect(
+              p
+                .getAnnotations()
+                .find((a) => a.getObject().asIndirect() === key)
+                ?.getContents(),
+            ).toBe(contents);
+          } finally {
+            p.destroy();
+          }
+        };
+        editor.apply({
+          action: "resize-free-text",
+          page: 0,
+          id,
+          drag: { corner: 1, offset: { x: -30, y: -8 } },
+        });
+        editor.apply({ action: "undo" });
+        editor.apply({ action: "redo" });
+        const [copy] = editor.apply({
+          action: "paste",
+          page: 1,
+          point: { x: 60, y: 80 },
+          clipboard: editor.copy(0, [id]),
+        });
+        const prints = new mupdf.PDFDocument(editor.printCopy());
+        const saved = new mupdf.PDFDocument(editor.export());
+        try {
+          check(saved, 0, id);
+          check(saved, 1, copy);
+          check(prints, 0, id);
+        } finally {
+          saved.destroy();
+          prints.destroy();
+        }
+      } finally {
+        doc.destroy();
+      }
+    },
+  );
+  it("reuses an embedded non-Helvetica font for fixed-field edits, preview, resize and reopening", () => {
+    const seed = new mupdf.PDFDocument(input()),
+      p = seed.loadPage(0),
+      a = p.createAnnotation("FreeText");
+    a.setRect([30, 60, 230, 130]);
+    a.setDefaultAppearance("Original", 16, [0.1, 0.2, 0.3]);
+    a.setContents("Plan");
+    const font = new mupdf.Font("Times-BoldItalic");
+    const codes = Array.from("Plan", (c) =>
+      font.encodeCharacter(c).toString(16).padStart(4, "0"),
+    ).join("");
+    a.setAppearance(
+      null,
+      null,
+      mupdf.Matrix.identity,
+      [0, 0, 200, 70],
+      { Font: { Original: seed.addFont(font) } },
+      "BT /Original 16 Tf 4 48 Td <" + codes + "> Tj ET",
+    );
+    a.update();
+    const buf = seed.saveToBuffer("compress=yes"),
+      bytes = buf.asUint8Array().slice();
+    buf.destroy();
+    font.destroy();
+    p.destroy();
+    seed.destroy();
+    const doc = new mupdf.PDFDocument(bytes),
+      editor = new AnnotationEditor(doc, bytes),
+      raster = new TileRasterizer(doc);
+    const field = editor.list(0).find((a) => a.type === "FreeText")!;
+    const style = (pdf: mupdf.PDFDocument) => {
+      const page = pdf.loadPage(0),
+        a = page.getAnnotations().find((a) => a.getType() === "FreeText")!;
+      const list = a.toDisplayList(),
+        t = list.toStructuredText({});
+      const faces = new Set<string>();
+      t.walk({
+        onChar(c, _o, f) {
+          if (c === "P")
+            faces.add(f.getName() + " " + f.isBold() + " " + f.isItalic());
+        },
+      });
+      t.destroy();
+      list.destroy();
+      page.destroy();
+      return [...faces];
+    };
+    try {
+      const original = style(doc);
+      expect(original).toHaveLength(1);
+      expect(original[0]).toMatch(/true true$/);
+      editor.apply({
+        action: "update",
+        page: 0,
+        id: field.id,
+        patch: { contents: "Plan ⌀ 20 mm", fontSize: 18 },
+      });
+      expect(style(doc)).toEqual(original);
+      expect(editor.list(0).find((a) => a.id === field.id)?.rect).toEqual(
+        field.rect,
+      );
+      const drag = { corner: 1, offset: { x: -10, y: -20 } };
+      const preview = raster.previewFreeText({
+        type: "preview-free-text",
+        page: 0,
+        annotationId: field.id,
+        drag,
+        scale: 1,
+        clip: [0, 0, 300, 400],
+        revision: editor.state().revision,
+      })!;
+      editor.apply({ action: "resize-free-text", page: 0, id: field.id, drag });
+      expect(editor.list(0).find((a) => a.id === field.id)?.rect).toEqual(
+        preview.rect,
+      );
+      const output = new mupdf.PDFDocument(editor.export());
+      try {
+        expect(style(output)).toEqual(original);
+        expectFullText(output, 0, field.id, "Plan ⌀ 20 mm");
+      } finally {
+        output.destroy();
+      }
+    } finally {
+      raster.clear();
+      doc.destroy();
+    }
+  });
   it("retains the actual foreign appearance font when the DA uses a resource alias", () => {
     const seed = new mupdf.PDFDocument(input()),
       page = seed.loadPage(0);
