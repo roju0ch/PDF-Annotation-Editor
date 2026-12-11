@@ -1,23 +1,24 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import {
+  installerName,
+  listReleases,
+  platforms,
+  publishedAssets,
+  testVersion,
+} from "./inventory.mjs";
 const version = JSON.parse(readFileSync("package.json")).version;
 const tag = `v${version}`;
 if (
   process.env.GITHUB_EVENT_NAME !== "push" ||
   process.env.GITHUB_REF !== `refs/tags/${tag}` ||
-  !/^v0\.\d+\.\d+$/.test(tag)
+  !testVersion.test(version)
 )
   throw Error("Publication is restricted to approved v0.x.y tag pushes.");
-const targets = {
-  "windows-x64": ["exe"],
-  "macos-intel": ["dmg"],
-  "macos-apple-silicon": ["dmg"],
-  "linux-x64": ["AppImage", "deb"],
-  "android-arm64-test": ["apk"],
-};
 const assets = [];
-for (const [target, extensions] of Object.entries(targets)) {
+for (const { target, formats } of platforms) {
+  const extensions = Object.keys(formats);
   const manifest = JSON.parse(readFileSync(`release-assets/${target}.json`));
   if (
     manifest.version !== version ||
@@ -28,11 +29,12 @@ for (const [target, extensions] of Object.entries(targets)) {
   if (manifest.files.length !== extensions.length)
     throw Error("Artifact inventory mismatch: " + target);
   for (const ext of extensions) {
-    const name = `PDF-Annotation-Editor_${version}_${target}.${ext}`;
+    const name = installerName(version, target, ext);
     const entry = manifest.files.find((f) => f.name === name);
     const data = readFileSync("release-assets/" + name);
     if (
       !entry ||
+      !data.length ||
       entry.bytes !== data.length ||
       entry.sha256 !== createHash("sha256").update(data).digest("hex")
     )
@@ -40,15 +42,27 @@ for (const [target, extensions] of Object.entries(targets)) {
     assets.push(name);
   }
 }
-const manifests = Object.keys(targets).map((t) => t + ".json");
+const manifests = platforms.map(({ target }) => target + ".json");
 if (
   readdirSync("release-assets").some(
     (f) => ![...assets, ...manifests].includes(f),
   )
 )
   throw Error("Unexpected artifact file");
+const repository = process.env.GITHUB_REPOSITORY;
+const existing = (await listReleases(repository)).find(
+  (r) => r.tag_name === tag,
+);
+if (existing) {
+  if (!publishedAssets(repository, existing))
+    throw Error(
+      `Existing release ${tag} is incomplete, a draft or outside release policy. Inspect it before retrying.`,
+    );
+  console.log(`${tag} is already published with a complete inventory.`);
+  process.exit(0);
+}
 writeFileSync(
-  "release-assets/SHA256SUMS.txt",
+  "SHA256SUMS.txt",
   assets
     .map(
       (name) =>
@@ -63,7 +77,7 @@ writeFileSync(
 const notes = `Testversion ${tag} – keine stabile Veröffentlichung.\n\nWindows: NSIS mit WebView2-Offline-Installer. macOS: separate Intel-/Apple-Silicon-DMGs. Linux x64: AppImage und DEB. Android: ARM64-Test-APK.\n\nSignierungsstatus siehe die beigefügten Plattform-Manifeste. Ohne eigene Zertifikate sind Desktop-Pakete unsigniert/ad-hoc-signiert und die APK hat einen kurzlebigen CI-Testschlüssel: Android-Updates zwischen solchen Builds erfordern Deinstallation. Keine Store-Freigabe oder Zusage für jedes Gerät.\n\nInstallation, Signierung, Systemvoraussetzungen und Einschränkungen: https://github.com/${process.env.GITHUB_REPOSITORY}/blob/${tag}/docs/RELEASES.md\n\nProgrammdateien und MuPDF-WASM sind lokal enthalten. Prüfsummen: SHA256SUMS.txt. Quellcode und AGPL-Lizenz liegen am selben Tag.\n`;
 writeFileSync("release-notes.md", notes);
 const gh = (args) => execFileSync("gh", args, { stdio: "inherit" });
-// Never mutate an existing public release; a failed draft can be removed and retried.
+// A new tag is public only after the complete draft upload succeeds.
 gh([
   "release",
   "create",
@@ -76,8 +90,7 @@ gh([
   `PDF Annotation Editor ${tag} · Testversion`,
   "--notes-file",
   "release-notes.md",
-  ...[...assets, ...manifests, "SHA256SUMS.txt"].map(
-    (f) => "release-assets/" + f,
-  ),
+  ...[...assets, ...manifests].map((f) => "release-assets/" + f),
+  "SHA256SUMS.txt",
 ]);
 gh(["release", "edit", tag, "--draft=false", "--prerelease", "--latest=false"]);

@@ -1,5 +1,6 @@
 import { readFileSync, appendFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { testVersion } from "./inventory.mjs";
 const pkg = JSON.parse(readFileSync("package.json"));
 const tauri = JSON.parse(readFileSync("src-tauri/tauri.conf.json"));
 const cargo = readFileSync("src-tauri/Cargo.toml", "utf8").match(
@@ -22,7 +23,7 @@ if (
   throw Error(
     "Versions in package.json, package-lock.json, Cargo.toml, Cargo.lock and tauri.conf.json must match.",
   );
-if (!/^0\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(version))
+if (!testVersion.test(version))
   throw Error(
     "This test pipeline only permits 0.x.y versions (minor/patch <= 999). Stable 1.0 is intentionally disabled.",
   );
