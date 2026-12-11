@@ -43,7 +43,17 @@ for (const native of [false, true]) {
     await input.pressSequentially("Plan ");
     // Composition Escape belongs to the input method. The synthetic event
     // covers the handler independently of the runner's physical keyboard.
-    await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+    await input.evaluate((el) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      });
+      if (!event.isComposing) throw new Error("Composition flag missing");
+      el.dispatchEvent(event);
+    });
     await expect(dialog).toBeVisible();
     if (browserName === "chromium") {
       const ime = await page.context().newCDPSession(page);

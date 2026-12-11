@@ -57,6 +57,13 @@ for (const index of [0, 1]) {
     page,
     browserName,
   }) => {
+    if (index === 0 && process.platform === "linux") {
+      // Keep a real primary selection so middle-paste is exercised in isolation.
+      const source = await page.context().newPage();
+      await source.setContent("<textarea>Selected text</textarea>");
+      await source.locator("textarea").press("Control+a");
+      await page.bringToFront();
+    }
     await open(page);
     if (index) {
       await viewAction(page, "Nächste Seite");
@@ -110,6 +117,7 @@ for (const index of [0, 1]) {
         );
       })
       .toBeLessThan(0.5);
+    await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByTestId("selection-outline")).toHaveCount(3);
     await expect(
       page.getByRole("button", { name: "Rückgängig", exact: true }),
