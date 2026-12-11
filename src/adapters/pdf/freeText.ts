@@ -68,6 +68,13 @@ function glyphMetrics(a: mupdf.PDFAnnotation) {
   return { glyphs, missing };
 }
 
+function coversText(native: ReturnType<typeof glyphMetrics>, text: string) {
+  return (
+    !native.missing &&
+    [...text].every((c) => c === "\n" || native.glyphs.has(c))
+  );
+}
+
 function verticalMetrics(list: mupdf.DisplayList) {
   let ascent = 0,
     descent = 0;
@@ -173,9 +180,7 @@ export function measureFreeText(
   a.update();
   const native = glyphMetrics(a);
   const explicit =
-    imported ||
-    native.missing ||
-    [...shown].some((c) => c !== "\n" && !native.glyphs.has(c))
+    imported || !coversText(native, shown)
       ? explicitGlyphs(
           shown,
           a.getDefaultAppearance().font,
@@ -369,16 +374,24 @@ export function updateFixedFreeText(
 ) {
   const original = a.getContents();
   const imported: ImportedFont | undefined = importedFreeTextFont(doc, a, page);
+  // Two foreign annotations may point at the same normal appearance.
+  if (!imported) a.getObject().delete("AP");
   if (!original || (!imported && /^[ -~\r\n]*$/.test(original))) {
     a.update();
     return;
+  }
+  if (!imported && normalized(original) === original) {
+    // Preserve the producer's fixed-field layout when native regeneration already
+    // represents the text. Some MuPDF encodings substitute a dot for valid symbols.
+    a.update();
+    if (coversText(glyphMetrics(a), original)) return;
   }
   const rect = a.getRect();
   const metrics = measureFreeText(doc, a, page, imported);
   const rotation = pageToText(a, page);
   const bounds = mupdf.Rect.transform(rect, rotation);
-  metrics.padding =
-    a.getBorderWidth() * Math.hypot(...page.getTransform().slice(0, 2));
+  const [a0, a1] = page.getTransform();
+  metrics.padding = a.getBorderWidth() * Math.hypot(a0, a1);
   const lines = wrapAtWidth(metrics, bounds[2] - bounds[0]);
   appearance(doc, a, rect, lines.join("\n"), metrics.padding, metrics);
 }

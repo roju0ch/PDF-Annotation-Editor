@@ -1,7 +1,7 @@
 """Exercise native PDF delivery into two actual desktop Tauri windows.
 
-The optional native-window-tests build reports read-only native/React state for
-synthetic PDFs. This verifier does not automate Accessibility, fake a successful
+The optional native-window-tests build reports native/React state for synthetic
+PDFs and resizes one real window on macOS. This verifier does not automate Accessibility, fake a successful
 window, or expose a production command channel. The diagnostic executable is
 built separately from the regular installers.
 """

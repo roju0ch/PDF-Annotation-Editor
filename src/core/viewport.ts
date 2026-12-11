@@ -35,6 +35,26 @@ export function resizeView(reference: View, before: Point, after: Point): View {
   };
 }
 
+/** The user's last view selection is independent of subsequent stage sizes. */
+export type ViewSetting =
+  | { mode: "free"; box: Point; view: View }
+  | { mode: "page" | "width"; width: number; height: number; top: number };
+
+export function viewForBox(setting: ViewSetting, box: Point): View {
+  if (setting.mode === "free") {
+    return setting.box.x === box.x && setting.box.y === box.y
+      ? setting.view
+      : resizeView(setting.view, setting.box, box);
+  }
+  const view = fit(
+    setting.width,
+    setting.height,
+    box,
+    setting.mode === "width",
+  );
+  return { ...view, y: view.y - setting.top * view.scale };
+}
+
 export function transform(p: Point, m: Matrix): Point {
   return {
     x: p.x * m[0] + p.y * m[2] + m[4],

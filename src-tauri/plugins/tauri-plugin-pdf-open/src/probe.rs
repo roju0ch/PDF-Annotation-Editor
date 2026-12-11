@@ -1,4 +1,4 @@
-//! Read-only diagnostics for the separately compiled CI GUI probe app.
+//! Native diagnostics for the separately compiled CI GUI probe app.
 //!
 //! This module is never compiled into ordinary installer builds. The CI test
 //! explicitly opts in through an absolute report-file environment variable and

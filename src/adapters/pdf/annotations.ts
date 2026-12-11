@@ -32,6 +32,14 @@ import type {
 } from "../../core/annotations/model";
 const supported = (s: string): s is AnnotationKind =>
   ["Ink", "Text", "FreeText", "Stamp"].includes(s);
+function setContents(a: mupdf.PDFAnnotation, contents: string) {
+  a.setContents(contents);
+  // The WASM string bridge terminates at NUL and cannot carry lone surrogates.
+  if (a.getContents() !== contents)
+    throw new Error(
+      "Der Text enthält ein ungültiges Unicode-Zeichen oder ein Nullzeichen und kann nicht verlustfrei gespeichert werden.",
+    );
+}
 const finite = (n: number, min: number, max: number) => {
   if (!Number.isFinite(n) || n < min || n > max)
     throw new Error("Wert außerhalb des zulässigen Bereichs.");
@@ -365,7 +373,7 @@ export class AnnotationEditor {
             const a = p.createAnnotation("Stamp");
             id = a.getObject().asIndirect();
             a.setRect(mupdf.Rect.transform(c.rect, matrix));
-            a.setContents(c.contents);
+            setContents(a, c.contents);
             a.setFlags(mupdf.PDFAnnotation.IS_PRINT);
             // MuPDF.js 1.28.6 declares StampImage but its intent setter writes null.
             a.getObject().put("IT", this.doc.newName("StampImage"));
@@ -396,7 +404,7 @@ export class AnnotationEditor {
           finite(c.fontSize, 6, 96);
           const a = p.createAnnotation(c.kind);
           id = a.getObject().asIndirect();
-          a.setContents(c.contents);
+          setContents(a, c.contents);
           a.setColor(
             c.kind === "FreeText"
               ? c.backgroundColor == null
@@ -622,7 +630,7 @@ export class AnnotationEditor {
             if (patch.contents !== undefined) {
               if (patch.contents.length > 10000)
                 throw new Error("Text ist zu lang.");
-              a.setContents(patch.contents);
+              setContents(a, patch.contents);
             }
             if (patch.rect) {
               if (item.type !== "Stamp")

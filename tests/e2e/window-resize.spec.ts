@@ -10,6 +10,11 @@ async function geometry(page: Page, index: number) {
     const scale = rect.width / parseFloat(sheet.style.width);
     return {
       scale,
+      transform: sheet.closest<HTMLElement>(".world")!.style.transform,
+      offset: [
+        sheet.closest(".stage")!.scrollLeft,
+        sheet.closest(".stage")!.scrollTop,
+      ],
       w: box.width,
       h: box.height,
       x: (box.x + box.width / 2 - rect.x) / scale,
@@ -18,9 +23,12 @@ async function geometry(page: Page, index: number) {
   });
 }
 
+test.use({ deviceScaleFactor: 2 });
+
 for (const native of [false, true]) {
   test(`window resize preserves fit, free view and hit testing (${native ? "macOS bridge" : "browser"})`, async ({
     page,
+    browserName,
   }) => {
     if (native)
       await nativeSaveBridge(page, "saved", "macos", [
@@ -100,7 +108,19 @@ for (const native of [false, true]) {
               Math.abs(g.y - anchor.y),
             );
           })
-          .toBeLessThan(0.3);
+          .toBeLessThan(0.3)
+          .catch(async (error) => {
+            throw new Error(
+              JSON.stringify({
+                mode,
+                size,
+                anchor,
+                actual: await geometry(page, 1),
+              }) +
+                "\n" +
+                error.message,
+            );
+          });
       }
     }
     await viewAction(page, "Vorherige Seite");
@@ -120,8 +140,36 @@ for (const native of [false, true]) {
     await page.setViewportSize({ width: 780, height: 640 });
     const sheet = page.getByTestId("page-0");
     await expect
-      .poll(async () => (await geometry(page, 0)).h)
-      .toBeLessThan(640);
+      .poll(async () => {
+        const g = await geometry(page, 0);
+        return Math.max(
+          Math.abs(g.w - 780),
+          Math.abs(g.scale - Math.min((g.w - 48) / 300, (g.h - 48) / 400)),
+        );
+      })
+      .toBeLessThan(0.002);
+    if (native) {
+      await expect
+        .poll(async () => {
+          const { scale } = await geometry(page, 0);
+          return sheet.locator(".detail-layer").evaluate((layer, scale) => {
+            const tiles = [
+              ...layer.querySelectorAll<HTMLCanvasElement>(".raster-tile"),
+            ];
+            return (
+              layer.dataset.rendering === "false" &&
+              tiles.length > 0 &&
+              tiles.every(
+                (t) =>
+                  Math.abs(
+                    Number(t.dataset.scale) - scale * window.devicePixelRatio,
+                  ) < 0.002,
+              )
+            );
+          }, scale);
+        })
+        .toBe(true);
+    }
     const b = (await sheet.boundingBox())!;
     // The fixture has a native sticky note at this point (PDF y grows upwards).
     await page.mouse.click(
@@ -132,5 +180,31 @@ for (const native of [false, true]) {
     await expect(
       page.getByRole("button", { name: "Rückgängig", exact: true }),
     ).toBeDisabled();
+    if (native && browserName === "chromium") {
+      const before = await geometry(page, 0);
+      const session = await page.context().newCDPSession(page);
+      await session.send("Emulation.setDeviceMetricsOverride", {
+        width: 780,
+        height: 640,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      // CDP changes the ratio without sending a native display-change notification.
+      await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+      await expect
+        .poll(() => page.evaluate(() => window.devicePixelRatio))
+        .toBe(1);
+      await expect
+        .poll(() =>
+          sheet
+            .locator(".raster-tile")
+            .first()
+            .getAttribute("data-scale")
+            .then(Number),
+        )
+        .toBeCloseTo(before.scale, 3);
+      expect(await geometry(page, 0)).toEqual(before);
+      await session.detach();
+    }
   });
 }

@@ -45,7 +45,19 @@ for (const native of [false, true]) {
     // covers the handler independently of the runner's physical keyboard.
     await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
     await expect(dialog).toBeVisible();
-    await page.keyboard.insertText(accents);
+    if (browserName === "chromium") {
+      const ime = await page.context().newCDPSession(page);
+      await ime.send("Input.imeSetComposition", {
+        text: accents,
+        selectionStart: accents.length,
+        selectionEnd: accents.length,
+      });
+      await expect(input).toHaveValue("Plan " + accents);
+      await ime.send("Input.insertText", { text: accents });
+      await ime.detach();
+    } else {
+      await page.keyboard.insertText(accents);
+    }
     await input.press("Enter");
     await input.press("ControlOrMeta+v");
     const contents = "Plan " + accents + "\n" + pasted;

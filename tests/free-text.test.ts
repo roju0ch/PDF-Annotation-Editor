@@ -290,7 +290,13 @@ describe("native automatically sized FreeText", () => {
       );
       const before = editor.list(0),
         state = editor.state();
-      for (const text of [" \n ", "Unbekannt 😀", "W".repeat(10000)]) {
+      for (const text of [
+        " \n ",
+        "Unbekannt 😀",
+        "A\0B",
+        "A\ud800B",
+        "W".repeat(10000),
+      ]) {
         expect(() => create(editor, doc, text)).toThrow();
         expect(editor.list(0)).toEqual(before);
         expect(editor.state()).toEqual(state);
