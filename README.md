@@ -8,7 +8,15 @@ Ein lokaler PDF-Viewer und Annotationsprototyp mit React, TypeScript und MuPDF.j
 
 <!-- release-downloads:start -->
 
-Die erste öffentliche Testversion steht noch aus. Nach ihrer Freigabe erscheinen hier die geprüften Installer für Windows, Linux, Android und macOS.
+<!-- release-version: 0.1.0 -->
+
+| Plattform | Architektur | Version | Download |
+| --- | --- | --- | --- |
+| Windows | x64 | 0.1.0 | [Installer (.exe)](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.0/PDF-Annotation-Editor_0.1.0_windows-x64.exe) |
+| Linux | x64 | 0.1.0 | [AppImage](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.0/PDF-Annotation-Editor_0.1.0_linux-x64.AppImage) · [DEB](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.0/PDF-Annotation-Editor_0.1.0_linux-x64.deb) |
+| Android | ARM64 | 0.1.0 | [Test-APK](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.0/PDF-Annotation-Editor_0.1.0_android-arm64-test.apk) |
+| macOS | Intel (x86_64) | 0.1.0 | [DMG](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.0/PDF-Annotation-Editor_0.1.0_macos-intel.dmg) |
+| macOS | Apple Silicon (ARM64) | 0.1.0 | [DMG](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.0/PDF-Annotation-Editor_0.1.0_macos-apple-silicon.dmg) |
 
 <!-- release-downloads:end -->
 
