@@ -194,6 +194,10 @@ impl Sessions {
     }
 
     pub fn prepare(&mut self, token: &str) -> Result<String> {
+        self.prepare_upload(token, true)
+    }
+
+    fn prepare_upload(&mut self, token: &str, durable: bool) -> Result<String> {
         self.require(token, Phase::Upload)?;
         let result = (|| {
             let upload = self.active.as_mut().ok_or_else(invalid)?;
@@ -201,9 +205,10 @@ impl Sessions {
                 return Err(invalid());
             }
             let file = upload.temporary.file();
-            file.flush()
-                .and_then(|_| file.sync_all())
-                .map_err(|_| unavailable())?;
+            file.flush().map_err(|_| unavailable())?;
+            if durable {
+                file.sync_all().map_err(|_| unavailable())?;
+            }
             file.seek(SeekFrom::Start(0)).map_err(|_| unavailable())?;
             let mut header = [0u8; 5];
             file.read_exact(&mut header).map_err(|_| invalid())?;
@@ -222,7 +227,10 @@ impl Sessions {
     }
 
     pub fn take_print(&mut self, token: &str) -> Result<PrintFile> {
-        let name = self.prepare(token)?;
+        // Windows print previews are ephemeral and need readable, complete
+        // bytes, not crash-durable storage. Preserve all validation and keep
+        // the durable preparation path unchanged for actual saves.
+        let name = self.prepare_upload(token, !cfg!(target_os = "windows"))?;
         let mut upload = self.active.take().ok_or_else(invalid)?;
         upload.temporary.file.take();
         // The PDF viewer needs a .pdf extension. Its lease can outlive a

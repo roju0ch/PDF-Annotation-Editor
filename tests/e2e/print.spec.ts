@@ -5,6 +5,7 @@ import {
   openAndEdit,
   state,
   comment,
+  type TestWindow,
 } from "./nativeSaveHarness";
 import { menu, closeMenu, tool } from "./menus";
 
@@ -121,3 +122,65 @@ for (const platform of ["macos", "android", "ios"] as const) {
     }
   });
 }
+
+test("Windows native preview reports no submitted print and keeps edited PDF intact", async ({
+  page,
+}) => {
+  await nativeSaveBridge(page, "saved", "windows");
+  await openAndEdit(page);
+  await page.keyboard.press("Control+p");
+  const status = page.locator("footer .edit-status");
+  await expect(status).toContainText("Druckkopie geöffnet");
+  await expect(status).toContainText("Ungesicherte Änderungen");
+  await expect(status).not.toContainText("Druckauftrag übergeben");
+  const result = await state(page);
+  expect(result).toMatchObject({
+    acknowledgements: 0,
+    workerDirty: true,
+    browserDownloads: 0,
+  });
+  expect(result.calls.at(-1)).toBe("plugin:desktop-save|print_pdf");
+  const transfer = result.transactions[0];
+  expect(transfer.received).toBe(transfer.expected);
+  const doc = new mupdf.PDFDocument(
+    Buffer.concat(transfer.chunks.map((chunk) => Buffer.from(chunk, "base64"))),
+  );
+  try {
+    expect(doc.countPages()).toBe(3);
+    const first = doc.loadPage(0);
+    try {
+      expect(
+        first.getAnnotations().some((a) => a.getContents() === comment),
+      ).toBe(true);
+    } finally {
+      first.destroy();
+    }
+  } finally {
+    doc.destroy();
+  }
+});
+
+test("Windows preview failure is visible and a second print is possible", async ({
+  page,
+}) => {
+  await nativeSaveBridge(page, "failure", "windows");
+  await openAndEdit(page);
+  await page.keyboard.press("Control+p");
+  await expect(page.getByRole("alert")).toContainText(
+    "Die Windows-Druckansicht konnte nicht geöffnet werden.",
+  );
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "Ungesicherte Änderungen",
+  );
+  await page.evaluate(() => {
+    (window as unknown as TestWindow).nativeSaveTest.mode = "saved";
+  });
+  await page.keyboard.press("Control+p");
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "Druckkopie geöffnet",
+  );
+  const result = await state(page);
+  expect(result.transactions).toHaveLength(2);
+  expect(result.acknowledgements).toBe(0);
+  expect(result.workerDirty).toBe(true);
+});

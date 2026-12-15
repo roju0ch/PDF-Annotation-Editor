@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "windows"))]
 use super::CommandError;
 use serde::Serialize;
 
@@ -20,6 +21,7 @@ pub(super) struct PrintResult {
     status: &'static str,
 }
 
+#[cfg(not(target_os = "windows"))]
 fn unavailable() -> CommandError {
     CommandError {
         code: "print-unavailable",
