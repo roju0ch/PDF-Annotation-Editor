@@ -1,9 +1,16 @@
-use super::{unavailable, PrintResult};
-use crate::{io, windows::PrintDocument, Result};
+use super::PrintResult;
+use crate::{io, windows::PrintDocument, CommandError, Result};
 use tauri::{
     webview::NewWindowResponse,
     Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+
+fn unavailable() -> CommandError {
+    CommandError {
+        code: "print-preview-unavailable",
+        message: "Die Windows-Druckansicht konnte nicht geöffnet werden.",
+    }
+}
 
 pub(crate) async fn show<R: Runtime>(
     window: WebviewWindow<R>,
@@ -21,7 +28,10 @@ pub(crate) async fn show<R: Runtime>(
             format!("print-{}", uuid::Uuid::new_v4()),
             WebviewUrl::External(url),
         )
-        .title(format!("Druckansicht – Druckersymbol wählen · {}", document.file.name))
+        .title(format!(
+            "Druckansicht – Druckersymbol wählen · {}",
+            document.file.name
+        ))
         .owner(&window)
         .map_err(|_| unavailable())?
         .on_navigation(move |next| next == &allowed)
