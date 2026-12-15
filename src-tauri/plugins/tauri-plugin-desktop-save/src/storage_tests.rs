@@ -307,7 +307,9 @@ fn print_file_survives_the_next_upload_and_is_removed_when_released() {
         .begin(TOKEN.into(), "Plan.pdf".into(), bytes.len())
         .unwrap();
     for (index, chunk) in bytes.chunks(MAX_CHUNK_BYTES).enumerate() {
-        sessions.append(TOKEN, index * MAX_CHUNK_BYTES, chunk).unwrap();
+        sessions
+            .append(TOKEN, index * MAX_CHUNK_BYTES, chunk)
+            .unwrap();
     }
     assert!(sessions.take_print(OTHER).is_err());
     let print = sessions.take_print(TOKEN).unwrap();
@@ -325,14 +327,18 @@ fn invalid_or_incomplete_print_upload_is_rejected_and_released() {
     let dir = TestDirectory::new();
     let mut sessions = Sessions::new(dir.cache()).unwrap();
     for (expected, bytes) in [(9, &b"not-a-pdf"[..]), (10, &b"%PDF-"[..])] {
-        sessions.begin(TOKEN.into(), "Plan.pdf".into(), expected).unwrap();
+        sessions
+            .begin(TOKEN.into(), "Plan.pdf".into(), expected)
+            .unwrap();
         sessions.append(TOKEN, 0, bytes).unwrap();
         assert!(sessions.take_print(TOKEN).is_err());
         assert!(names(&dir.cache()).is_empty());
     }
     // A failed preparation must not lock out the next print.
     let bytes = pdf(31);
-    sessions.begin(OTHER.into(), "Plan.pdf".into(), bytes.len()).unwrap();
+    sessions
+        .begin(OTHER.into(), "Plan.pdf".into(), bytes.len())
+        .unwrap();
     sessions.append(OTHER, 0, &bytes).unwrap();
     let print = sessions.take_print(OTHER).unwrap();
     assert_eq!(fs::read(print.path()).unwrap(), bytes);
