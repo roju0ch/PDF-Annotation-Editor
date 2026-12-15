@@ -379,7 +379,10 @@ export async function nativeSaveBridge(
                 throw Error("Incomplete native print document");
               if (userAgent.includes("Windows NT")) {
                 if (state.mode === "failure")
-                  throw { message: "Die Windows-Druckansicht konnte nicht geöffnet werden." };
+                  throw {
+                    code: "print-preview-unavailable",
+                    message: "Die Windows-Druckansicht konnte nicht geöffnet werden.",
+                  };
                 return { status: "preview" };
               }
               return {
