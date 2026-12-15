@@ -166,11 +166,9 @@ test("Windows preview failure is visible and a second print is possible", async 
   await nativeSaveBridge(page, "failure", "windows");
   await openAndEdit(page);
   await page.keyboard.press("Control+p");
-  await expect(
-    page.getByText("Die Windows-Druckansicht konnte nicht geöffnet werden.", {
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText(
+    "Die Windows-Druckansicht konnte nicht geöffnet werden.",
+  );
   await expect(page.locator("footer .edit-status")).toContainText(
     "Ungesicherte Änderungen",
   );
