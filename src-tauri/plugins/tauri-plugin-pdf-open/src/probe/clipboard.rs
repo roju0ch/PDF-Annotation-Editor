@@ -19,7 +19,7 @@ fn wait<R: Runtime>(window: &WebviewWindow<R>, condition: &str) -> Result<()> {
                const items = document.querySelectorAll('.annotation-list button');
                const count = items.length;
                const selected = [...items].filter(b => b.getAttribute('aria-pressed') === 'true').length;
-               const status = document.querySelector('.edit-status')?.textContent || '';
+               const status = document.querySelector('footer .edit-status')?.textContent || '';
                return {condition};
              }})()"
         );
