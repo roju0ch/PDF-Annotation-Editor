@@ -281,3 +281,125 @@ it("preserves a text field's rotation relative to the page when pasting on a rot
     doc.destroy();
   }
 });
+
+it("imports all four native types from a closed document without carrying its page or other annotations", () => {
+  const { doc, editor, ids } = setup();
+  const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, 2, 1], true);
+  const bytes = input();
+  const target = new mupdf.PDFDocument(bytes);
+  try {
+    pix.getPixels().set([255, 0, 0, 255, 0, 128, 0, 128]);
+    ids.push(
+      editor.apply({
+        action: "create-image",
+        page: 0,
+        rect: [100, 110, 160, 140],
+        contents: "Bild",
+        bytes: new Uint8Array(pix.asPNG()),
+      })!,
+    );
+    const clipboard = editor.copy(0, ids);
+    doc.destroy();
+    const transport = new mupdf.PDFDocument(clipboard);
+    try {
+      expect(transport.countPages()).toBe(1);
+      expect(transport.findPage(0).get("Contents").isNull()).toBe(true);
+      expect(transport.findPage(0).get("Annots").length).toBe(4);
+      expect(transport.findPage(0).get("Resources", "XObject").isNull()).toBe(
+        true,
+      );
+    } finally {
+      transport.destroy();
+    }
+    const receiver = new AnnotationEditor(target, bytes);
+    const paste = {
+      action: "paste" as const,
+      page: 1,
+      point: { x: 135, y: 180 },
+      clipboard,
+    };
+    const first = receiver.apply(paste);
+    const second = receiver.apply(paste);
+    expect(new Set([...first, ...second]).size).toBe(8);
+    receiver.apply({
+      action: "update",
+      page: 1,
+      id: second[2],
+      patch: { contents: "Bearbeitet" },
+    });
+    const exported = receiver.export();
+    const reopened = new mupdf.PDFDocument(exported);
+    try {
+      const items = new AnnotationEditor(reopened, exported).list(1);
+      expect(items.map((a) => a.contents)).toEqual([
+        "Ink",
+        "Text",
+        "FreeText",
+        "Bild",
+        "Ink",
+        "Text",
+        "Bearbeitet",
+        "Bild",
+      ]);
+      expect(items.every((item) => item.editable)).toBe(true);
+      const page = reopened.loadPage(1);
+      try {
+        const all = page.getAnnotations();
+        expect(all.every((a) => a.getObject().get("AP", "N").isStream())).toBe(
+          true,
+        );
+        const image = all[3]
+          .getObject()
+          .get(
+            "AP",
+            "N",
+            "Resources",
+            "XObject",
+            "Source",
+            "Resources",
+            "XObject",
+            "I",
+          );
+        expect(image.get("SMask").isStream()).toBe(true);
+      } finally {
+        page.destroy();
+      }
+    } finally {
+      reopened.destroy();
+    }
+  } finally {
+    pix.destroy();
+    target.destroy();
+  }
+});
+
+it("rejects malformed, unknown or oversized snapshots without changing an existing redo branch", () => {
+  const { doc, editor, ids } = setup();
+  try {
+    const valid = editor.copy(0, ids);
+    const command = {
+      action: "paste" as const,
+      page: 1,
+      point: { x: 50, y: 100 },
+      clipboard: valid,
+    };
+    editor.apply(command);
+    const inserted = editor.list(1);
+    editor.apply({ action: "undo" });
+    const before = editor.state();
+    for (const clipboard of [
+      new Uint8Array(),
+      valid.slice(0, -1),
+      input(),
+      new Uint8Array(20 * 1024 * 1024 + 1),
+    ]) {
+      expect(() => editor.apply({ ...command, clipboard })).toThrow();
+      expect(editor.state()).toEqual(before);
+      expect(editor.list(1)).toHaveLength(0);
+    }
+    editor.apply({ action: "redo" });
+    expect(editor.list(1)).toEqual(inserted);
+  } finally {
+    doc.destroy();
+  }
+});

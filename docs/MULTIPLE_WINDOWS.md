@@ -1,6 +1,6 @@
 # Mehrere PDF-Fenster auf dem Desktop
 
-Unter Windows, macOS und Linux öffnet die laufende App mehrere unabhängige PDF-Fenster. Windows und Linux leiten Dateimanager-Aufrufe per Single-Instance-Plugin weiter. Auf Linux setzt die Weiterleitung einen D-Bus-Sitzungsdienst voraus. Android, iOS und die Browser-Vorschau verwenden weiterhin ihre jeweilige Einzelfenster-Bedienung.
+Unter Windows, macOS und Linux öffnet die laufende App mehrere unabhängige PDF-Fenster. Windows und Linux leiten Dateimanager-Aufrufe per Single-Instance-Plugin weiter. Auf Linux setzt die Weiterleitung einen D-Bus-Sitzungsdienst voraus. Android und iOS verwenden ein App-Fenster. In der Browser-Vorschau lässt sich die Webanwendung in mehreren Tabs öffnen.
 
 ## Bedienung
 
@@ -16,7 +16,9 @@ Unter Windows, macOS und Linux öffnet die laufende App mehrere unabhängige PDF
 
 Jedes Fenster hat einen eigenen MuPDF-Worker, Seitenzustand, Zoom/Pan, Auswahl, Änderungen und Undo/Redo. Auch native Dateiübergaben und Speichertransaktionen werden anhand des tatsächlichen aufrufenden Fensters getrennt. Ein fremdes Fenster kann mit einem anderen Transaktionstoken weder dessen PDF lesen noch dessen Export fortsetzen oder abschließen.
 
-Die bisherige interne Zwischenablage für kopierte PDF-Annotationen ist vorerst **fensterlokal**. Kopieren und Einfügen zwischen nacheinander im selben Fenster geöffneten PDFs funktionieren wie bisher; die Übertragung dieser internen Annotationskopien zwischen zwei Fenstern ist kein neuer Bestandteil dieses Schritts. Allgemeine App-Einstellungen können gemeinsam gespeichert sein, ohne Dokumentinhalte zu teilen.
+**Markierungen zwischen Fenstern übertragen** funktioniert mit **Kopieren**, **Ausschneiden** und **Einfügen** oder Strg/Cmd+C, X und V. Das Zielfenster kann später geöffnet werden. Die Kopie bleibt beim Schließen des Quellfensters im laufenden App-Prozess erhalten. Ausschneiden lässt sich im Quellfenster rückgängig machen, Einfügen im Zielfenster. [Bedienung und Sitzungsgrenzen](CONTEXT_CLIPBOARD.md).
+
+Nur die ausdrücklich kopierte Gruppe wird gemeinsam bereitgestellt. Der Desktop-Teil von `pdf-open` hält eine bestätigte Kopie und höchstens eine laufende Übertragung mit jeweils maximal 20 MiB. Nur registrierte Dokumentfenster dürfen über die Desktop-Berechtigung auf diese Befehle zugreifen. Eine laufende Übertragung gehört dem aufrufenden Fenster und wird beim Schließen verworfen. Das Benachrichtigungsereignis enthält keine Dokumentdaten. Die bestehenden Dateizugriffsrechte bleiben unverändert.
 
 Kurz wiederholte identische Betriebssystemereignisse werden zusammengefasst und aktivieren das zugeordnete Fenster. Ein späteres bewusstes erneutes Öffnen bleibt möglich. Die Zahl der Fenster ist begrenzt; bei Erreichen der Grenze erscheint ein Hinweis. Das verhindert, dass ein Dateibündel unkontrolliert neue Fenster erzeugt.
 
@@ -30,7 +32,7 @@ PDF-Inhalte werden unverändert lokal verarbeitet. Es gibt keine neue Netzwerkve
 
 Automatisierte Browser-Tests verwenden unabhängige Seiten mit echten PDF-Workern und kontrollierter nativer IPC. Sie prüfen verschiedene Dokumente, eigene Änderungen/Undo, unverwechselbare Exportbytes, Abbruch, Schließen und Verhalten ohne Mac-Fensterfähigkeit. Native Rust-Tests prüfen zusätzlich die tatsächlichen Dateitransaktionen, Fensterzuordnung und verspätete Antworten nach dem Schließen.
 
-Die Desktop-CI baut zuerst die regulären Installer. Eine separate Diagnose-App öffnet danach zwei synthetische PDFs und prüft die sichtbaren Fenster, ihre Titel, die Seitenzahlen und die gemeinsame Prozess-ID. macOS verwendet dafür Launch Services. Windows und Linux starten die App mit denselben Dateipfad-Argumenten wie die Dateizuordnung und prüfen die Weiterleitung an den ersten Prozess. Linux läuft dafür in einer eigenen Xvfb- und D-Bus-Sitzung. Die Testergebnisse und Installer-Artefakte stehen im Pull Request.
+Die Desktop-CI baut zuerst die regulären Installer. Eine separate Diagnose-App öffnet danach zwei synthetische PDFs und prüft die sichtbaren Fenster, ihre Titel, die Seitenzahlen und die gemeinsame Prozess-ID. Die Diagnose löst in den WebViews Tastaturereignisse aus, kopiert eine einzelne Notiz, schneidet eine gemischte Gruppe in Gegenrichtung aus und prüft die getrennten Undo-Verläufe. Die Auswertung der Zwischenablageprüfung liefert nur den Prüfstatus. macOS verwendet für das Öffnen Launch Services. Windows und Linux starten die App mit denselben Dateipfad-Argumenten wie die Dateizuordnung und prüfen die Weiterleitung an den ersten Prozess. Linux läuft dafür in einer eigenen Xvfb- und D-Bus-Sitzung. Die Testergebnisse und Installer-Artefakte stehen im Pull Request.
 
 Intel wird auf macOS 15, Apple Silicon auf macOS 26 geprüft. Der ARM-Runner wurde nach kapazitätsbedingten Abbrüchen im älteren GitHub-Pool aktualisiert; auch der bestehende iOS-Simulator-Build verwendet das aktuelle ARM-Image. Das ändert nicht die konfigurierte Mindestversion der installierten App. Die Diagnose liest native Fenstertitel nach deren asynchroner Cocoa-Aktualisierung erneut; sie setzt keine Titel selbst und schwächt die externen Prüfkriterien nicht ab.
 

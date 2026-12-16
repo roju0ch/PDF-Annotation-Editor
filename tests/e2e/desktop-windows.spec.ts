@@ -447,3 +447,101 @@ for (const platform of [
     ).toBe(0);
   });
 }
+
+test("a failed desktop cut keeps the originals and a later window reads the last complete copy", async ({
+  page,
+  context,
+}) => {
+  // Only stub the desktop IPC boundary. These small synthetic snapshots each
+  // fit a single chunk. Native tests exercise multi-chunk staging and races.
+  let ticket = 0;
+  let saved: { ticket: number; size: number; marked: boolean } | null = null;
+  let snapshot = "";
+  let aborts = 0;
+  async function connect(viewer: Page) {
+    await viewer.exposeFunction(
+      "annotationIpc",
+      (command: string, args: Record<string, unknown>) => {
+        switch (command) {
+          case "plugin:pdf-open|begin_annotation_copy":
+            return ++ticket;
+          case "plugin:pdf-open|append_annotation_copy":
+            if (ticket > 1) throw new Error("IPC interrupted");
+            snapshot = String(args.base64);
+            saved = {
+              ticket,
+              size: Buffer.from(snapshot, "base64").length,
+              marked: true,
+            };
+            return saved.size;
+          case "plugin:pdf-open|abort_annotation_copy":
+            aborts++;
+            return;
+          case "plugin:pdf-open|annotation_copy_info":
+            return saved;
+          case "plugin:pdf-open|read_annotation_copy":
+            if (args.ticket !== saved?.ticket) throw new Error("stale read");
+            return { offset: 0, base64: snapshot };
+          default:
+            throw new Error("Unexpected annotation IPC command");
+        }
+      },
+    );
+    await viewer.evaluate(() => {
+      type Ipc = (
+        command: string,
+        args?: Record<string, unknown>,
+      ) => Promise<unknown>;
+      const w = globalThis as typeof globalThis & {
+        __TAURI_INTERNALS__: { invoke: Ipc };
+        annotationIpc: Ipc;
+      };
+      const invoke = w.__TAURI_INTERNALS__.invoke;
+      w.__TAURI_INTERNALS__.invoke = (command, args) =>
+        command.includes("annotation_copy")
+          ? w.annotationIpc(command, args ?? {})
+          : invoke(command, args);
+    });
+  }
+  await nativeSaveBridge(
+    page,
+    "saved",
+    "windows",
+    [incoming(1, filenameA, sourceA)],
+    { label: "main" },
+  );
+  await page.goto("");
+  await rendered(page, filenameA);
+  await connect(page);
+  await page.getByTestId("viewport").focus();
+  await page.keyboard.press("Control+a");
+  await expect(page.getByTestId("selection-outline")).toHaveCount(1);
+  await page.keyboard.press("Control+c");
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "1 Markierung kopiert.",
+  );
+  await page.keyboard.press("Control+x");
+  await expect(page.getByRole("alert")).toContainText("Annotationskopie");
+  await expect.poll(() => aborts).toBe(1);
+  expect((await saveState(page)).workerDirty).toBe(false);
+  await expect(page.locator(".annotation-list button")).toHaveCount(1);
+  const other = await context.newPage();
+  await nativeSaveBridge(
+    other,
+    "saved",
+    "windows",
+    [incoming(2, filenameB, sourceB)],
+    { label: labelB },
+  );
+  await other.goto("");
+  await rendered(other, filenameB);
+  await connect(other);
+  await page.close();
+  const box = (await other.getByTestId("page-0").boundingBox())!;
+  await other.mouse.click(box.x + 25, box.y + 25, { button: "right" });
+  await other.getByRole("menuitem", { name: /^Einfügen/ }).click();
+  await expect(other.locator(".annotation-list button")).toHaveCount(2);
+  await expect(other.locator(".annotation-list button").last()).toContainText(
+    "Independent fixture note",
+  );
+});

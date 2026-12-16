@@ -22,17 +22,29 @@ Automatische Größenänderung bleibt auf entsprechend markierte eigene Textfeld
 
 Die linke obere Ecke des Gruppenrahmens wird an die Kontextmenü-Position gesetzt. Strg+V verwendet die letzte Mausposition auf der aktiven PDF-Seite, ansonsten die Mitte des sichtbaren Bereichs, auf das Blatt begrenzt. Abstände und Größen der Gruppe bleiben in Seitenansichtskoordinaten erhalten. Kopierte Textfelder behalten auch ihre individuelle Drehung relativ zur Seite.
 
-Die App-Zwischenablage ist eine unabhängige Momentaufnahme. Spätere Änderungen am Original verändern die Kopie nicht. Sie bleibt bei Seiten- und PDF-Wechseln in derselben App-Sitzung erhalten. Neuladen/Schließen des Tabs verwirft sie. Die PDF-Objekte verbleiben lokal im Arbeitsspeicher; keine Übertragung oder dauerhafte Speicherung. Kopieren setzt soweit möglich eine leere App-Markierung in der Systemzwischenablage, damit alte Bilder nicht die Annotationskopie verdrängen. Externe PNG-/JPEG-Bilder können inzwischen per Strg+V oder über **Bild aus Zwischenablage** übernommen werden; siehe [Bildannotation](IMAGE_ANNOTATIONS.md). Extern kopierte PDF-Objekte/Text werden nicht importiert; Textfelder behalten ihre normale Browser-Zwischenablage.
+Die Kopie ist eine unabhängige Momentaufnahme. Spätere Änderungen am Original verändern sie nicht. Einfügen lässt sich beliebig wiederholen. Auch ein erst nach dem Kopieren geöffnetes Ziel kann die letzte vollständige Kopie verwenden.
+
+- **Windows, macOS und Linux** teilen die Kopie zwischen den Dokumentfenstern desselben App-Prozesses. Schließen des Quellfensters lässt die Kopie bestehen, Beenden des Prozesses verwirft sie.
+- **Browser-Tabs** derselben App-Version, Origin und Speicherpartition teilen einen `SharedWorker`. Er hält die Kopie im Speicher und informiert verbundene Tabs über die Verfügbarkeit. Erst beim Einfügen liefert er die PDF über einen eigenen Antwortkanal. Der letzte Tab gibt die Kopie beim Verlassen der Seite frei. Auch das Neuladen des einzigen Tabs oder das Beenden des Workers durch den Browser kann die Sitzung beenden. Bei fehlender oder blockierter Unterstützung nennt die Statuszeile die Beschränkung auf den aktuellen Tab.
+- **Installierte Android-, iOS- und iPadOS-App** verwenden die lokale Zwischenablage im aktuellen Fenster. Eine andere PDF im selben Fenster öffnen und per Langdruck auf freie Blattfläche einfügen. Ein Neustart verwirft die Kopie.
+
+Die App legt dafür keine Dateien und keine Einträge im Browser-Speicher an. Es gibt keinen Austausch zwischen installierter App und Browser, separaten Prozessen, Browserprofilen oder Geräten. Die bestehende Textauswahl und das Bearbeiten von Textfeldern verwenden weiterhin die normale Textzwischenablage.
+
+### Annotation oder Screenshot
+
+**Einfügen** im Blattmenü holt immer die Annotationskopie. **Bild aus Zwischenablage** fordert ausdrücklich ein externes PNG oder JPEG an. Beim Kopieren von Annotationen versucht die App synchron, einen alten Screenshot durch eine inhaltsleere Markierung zu ersetzen. Bei Erfolg hat ein danach kopiertes Bild im nativen Einfügeereignis Vorrang. Verweigert das System die Markierung, ist das Alter eines Bildes nicht feststellbar. Dann bevorzugt Strg/Cmd+V auf dem Blatt die App-Kopie. Für das Bild den eigenen Menüpunkt verwenden. Es gibt keine vorsorgliche Abfrage der Systemzwischenablage. [Details zur Bildfunktion](IMAGE_ANNOTATIONS.md).
 
 Auswahl/Kopieren verändert die PDF nicht. Ausschneiden entfernt die ausgewählten Objekte als eine Undo-Operation; Einfügen erzeugt die gesamte Gruppe als eine weitere Undo-Operation. Undo stellt beim Ausschneiden alle Objekte wieder her bzw. entfernt beim Einfügen alle neu erzeugten Objekte. Die Zwischenablage bleibt dabei verfügbar. **Löschen** entfernt die gesamte Auswahl ebenfalls als eine Undo-Operation, ohne die Zwischenablage zu ändern. Rückgängig stellt alle gelöschten Objekte gemeinsam wieder her.
 
 ## Native PDF-Umsetzung
 
-Der Worker erstellt eine kleine eigenständige PDF mit den nativen Annotation-Dictionaries und ihren Appearance-/Ressourcenobjekten. Seiten-/Popup-/Antwortverknüpfungen und alte Annotation-Identitäten werden nicht übernommen. Zielobjekte bekommen neue IDs; beim Erzeugen eingetragene Standardwerte werden vor dem Kopieren entfernt, damit z. B. fehlende Farben oder Druckflags nicht ergänzt werden; Inhalt, Geometrie, Farbe, Transparenz, Rahmen und unterstützte weitere Eigenschaften stammen aus der Momentaufnahme. Ink-Koordinaten sowie Rect/Rotate werden in die Zielseitenansicht übertragen.
+Der MuPDF-Worker erstellt eine eigenständige PDF mit einer leeren Seite. Sie enthält das Koordinatensystem der Quelle (MediaBox, CropBox, Rotate und UserUnit), die ausgewählten nativen Annotation-Dictionaries und deren Appearance- und Ressourcenobjekte. Seiteninhalt und fremde Seitenressourcen werden nicht als Hintergrund kopiert. Direkte Seiten-, Popup- und Antwortverknüpfungen, Aktionen und alte Annotation-Identitäten entfallen. Die Version `PAE1` und die Objektzahl stehen im Katalog. MuPDF öffnet das Ergebnis vor der Übergabe und nochmals beim Einfügen. Es prüft die vollständige Auswahl einschließlich Objekttypen, Sperren und Geometrie. Der Empfänger ermittelt die Koordinaten aus der Kopie selbst. Beim Einfügen entstehen neue Objekte mit eigenen IDs im Zieldokument. Ink-Punkte, Rechtecke und Drehungen folgen der vorhandenen Transformation in die Zielseitenansicht.
+
+Vor der Erstellung einer Kopie vergibt die gemeinsame Ablage eine laufende Nummer. Eine verspätete ältere Kopie kann eine neuere bestätigte Kopie nicht ersetzen. Desktop-Fenster übertragen Blöcke bis 256 KiB. Der Prozess prüft das aufrufende Fenster, die Nummer, die Reihenfolge und die Gesamtgröße. Eine unvollständige Übertragung bleibt vom letzten gültigen Inhalt getrennt. Bei einem Wechsel der Kopie während des Auslesens bricht das Einfügen ab. Erst nach der Bestätigung der vollständigen Übergabe darf Ausschneiden die Originale löschen.
 
 Ausschneiden/Einfügen verwenden jeweils eine MuPDF-Journaloperation. Ungültige Gruppen oder fehlgeschlagene Einfügungen werden vollständig zurückgenommen. Export-Replay berücksichtigt auch mehrere durch einen Paste erzeugte IDs, einschließlich späterer Änderungen, Löschung, Undo/Redo und neuer Historienzweige.
 
-Grenzen: bearbeitbare Ink-, Text-, einfache FreeText- und Bildstempel-Annotationen; geschützte oder nicht unterstützte Typen werden weder kopiert noch mit „Alle Kommentare markieren“ ausgewählt. Zwischenablage-PDF maximal 20 MB. Keine vollständige Kompatibilitätszusage für beliebige Drittanbieter-Sonderdaten oder Schriften.
+Grenzen: bearbeitbare Ink-, Text-, einfache FreeText- und Bildstempel-Annotationen; geschützte oder nicht unterstützte Typen werden weder kopiert noch mit „Alle Kommentare markieren“ ausgewählt. Zwischenablage-PDF maximal 20 MiB einschließlich Ressourcen. Keine vollständige Kompatibilitätszusage für beliebige Drittanbieter-Sonderdaten oder Schriften.
 
 ## Auswahlbox als Kontextfläche
 
@@ -43,6 +55,14 @@ Im Auswahlwerkzeug wartet die Touch-Steuerung auf kurzes Tippen, Ziehen oder Lan
 Drei zusätzliche Browsertests prüfen freie Stellen in der Box einer diagonalen Linie, Lücken in einer Gruppe, ein anderes und ein gesperrtes Objekt unter dem Rahmen, unveränderte Auswahl, Löschen/Undo, die weiterhin freie Fläche außerhalb sowie eine gedrehte CropBox bei Zoom. Chromium-Touch prüft Langdruck mit leichtem Fingerzittern, kurzes Tippen und Abbruch durch Bewegung/zweiten Finger. Die Mausfälle laufen auch in Firefox. Abschließende Testzahlen und CI-Links stehen im PR.
 
 ![Kontextmenü in der gemeinsamen Auswahlbox](images/context-box-touch.png)
+
+## Fenster- und Tabwechsel prüfen (Issue #37)
+
+1. Zwei unterschiedliche Test-PDFs verwenden. In A mehrere Markierungen einschließlich eines Bildes auswählen und kopieren. B erst danach öffnen, A schließen und in B auf einer gedrehten Seite zweimal einfügen. Eine Kopie bearbeiten, exportieren und wieder öffnen. Die andere Kopie muss unverändert bleiben.
+2. A erneut öffnen. Eine Gruppe in B ausschneiden und in A einfügen. In B rückgängig machen. Die eingefügte Gruppe in A muss erhalten bleiben. Anschließend in A rückgängig machen und wiederholen.
+3. Nach dem Schließen aller App-Tabs beziehungsweise dem Beenden der App eine neue Sitzung starten. **Einfügen** muss ohne neue Kopie deaktiviert sein.
+
+Die Tests in `tests/clipboard.test.ts` und `tests/e2e/clipboard.spec.ts` prüfen unter anderem Export, neue IDs, Bearbeitbarkeit, spät geöffnete Tabs und verzögertes Ausschneiden. `images.spec.ts` prüft auch eine blockierte Systemmarkierung. `desktop-windows.spec.ts` simuliert eine unterbrochene IPC-Übertragung. `external-open.spec.ts` prüft den mobilen PDF-Wechsel mit simulierten Plattformbrücken. Die [Desktop-Diagnose](MULTIPLE_WINDOWS.md) verwendet zwei native Fenster. Die aktuellen Ergebnisse und offenen Geräteprüfungen stehen im Pull Request.
 
 ## Frühere Prüfungen
 

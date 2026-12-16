@@ -18,6 +18,10 @@ Die App bietet sich für `application/pdf` über den von Tauri erzeugten `ACTION
 
 Kaltstart und laufende App verwenden den offiziellen Tauri-Öffnungsmechanismus. Freigegebene `content://`-URIs werden über `ContentResolver` gelesen; lokale `file://`-URIs nur mit bereits vorhandenen OS-Leserechten. Es werden keine allgemeinen Speicherberechtigungen angefordert. Größenprüfung und private Arbeitskopie sind auf 100 MiB begrenzt. Beschädigte PDFs und entzogene Freigaben müssen eine Meldung zeigen und das bisherige Dokument erhalten. Vor dem Wechsel bei ungesicherten Änderungen bestätigen oder abbrechen. Diese Abläufe zusätzlich auf einem echten Samsung-Gerät und mit mindestens einem weiteren Dokumentanbieter prüfen.
 
+## Markierungen in eine andere PDF übernehmen
+
+Die installierte App hält kopierte Annotationen im aktuellen Fenster. Eine Markierung oder Gruppe lange drücken, **Kopieren** wählen, eine andere PDF öffnen und auf freier Blattfläche lange drücken → **Einfügen**. Der Android-Bildzugriff bleibt davon getrennt. Der App-Neustart verwirft die Kopie. Eine native Mehrfensterfunktion ist nicht enthalten. [Zwischenablage und Tests](CONTEXT_CLIPBOARD.md).
+
 ## Systemleisten und Zwischenablage prüfen
 
 1. PDF öffnen. Die Werkzeugleiste muss unterhalb von Uhr/Akku beginnen; die untere Leiste darf nicht unter der Gesten-/Navigationsleiste liegen. Hoch- und Querformat testen, einschließlich Displayausschnitt.
