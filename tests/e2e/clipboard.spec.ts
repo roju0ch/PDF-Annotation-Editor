@@ -71,6 +71,12 @@ async function holdFirstCopy(page: Page) {
   });
 }
 async function finishCopy(page: Page) {
+  // Shared clipboard setup is asynchronous; wait for the actual worker request.
+  await page.waitForFunction(
+    () =>
+      typeof (window as Window & { finishCopy?: () => void }).finishCopy ===
+      "function",
+  );
   await page.evaluate(() => {
     const finish = (window as Window & { finishCopy?: () => void }).finishCopy;
     if (!finish) throw new Error("Expected a pending copy request");
@@ -99,6 +105,9 @@ test("right-click menus copy and cut the full selection with native paste and at
     page.getByRole("menuitem", { name: /^Einfügen/ }),
   ).toBeDisabled();
   await finishCopy(page);
+  await expect(
+    page.getByRole("menuitem", { name: /^Einfügen/ }),
+  ).toBeEnabled();
   await page.getByRole("menuitem", { name: /^Einfügen/ }).click();
   await expect(page.locator(".annotation-list button")).toHaveCount(10);
   await expect(page.getByTestId("selection-outline")).toHaveCount(5);
