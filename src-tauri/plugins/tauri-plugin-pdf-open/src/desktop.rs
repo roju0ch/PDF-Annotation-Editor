@@ -50,6 +50,7 @@ pub(super) async fn pick_pdf_open<R: Runtime>(
 
 pub(super) struct Windows {
     routes: Routes,
+    clipboard: clipboard::Clipboard,
     sessions: BTreeMap<String, Session>,
     quit_pending: VecDeque<String>,
     quit_active: Option<String>,
@@ -62,6 +63,7 @@ impl Windows {
         sessions.insert("main".into(), main);
         Self {
             routes: Routes::default(),
+            clipboard: clipboard::Clipboard::default(),
             sessions,
             quit_pending: VecDeque::new(),
             quit_active: None,
@@ -83,6 +85,96 @@ impl Windows {
         self.quit_pending.clear();
         self.quit_active = None;
     }
+}
+
+// Check the actual calling document window under the same lock that protects
+// the process-wide copy. No IPC parameter can select another window's upload.
+fn with_clipboard<R: Runtime, T>(
+    window: &WebviewWindow<R>,
+    action: impl FnOnce(&mut clipboard::Clipboard) -> Option<T>,
+) -> Result<T, OpenError> {
+    let broker = state(window.app_handle());
+    let mut windows = broker
+        .windows
+        .lock()
+        .map_err(|_| OpenError::unavailable())?;
+    windows.session(window.label())?;
+    action(&mut windows.clipboard).ok_or_else(OpenError::invalid)
+}
+
+#[tauri::command]
+pub(super) async fn begin_annotation_copy<R: Runtime>(
+    window: WebviewWindow<R>,
+    marked: bool,
+) -> Result<u32, OpenError> {
+    with_clipboard(&window, |store| store.begin(window.label(), marked))
+}
+
+#[tauri::command]
+pub(super) async fn append_annotation_copy<R: Runtime>(
+    window: WebviewWindow<R>,
+    ticket: u32,
+    size: usize,
+    offset: usize,
+    base64: String,
+) -> Result<usize, OpenError> {
+    if base64.len() > 4 * clipboard::CHUNK.div_ceil(3) {
+        return Err(OpenError::invalid());
+    }
+    let bytes = STANDARD.decode(base64).map_err(|_| OpenError::invalid())?;
+    let received = with_clipboard(&window, |store| {
+        store.append(window.label(), ticket, size, offset, &bytes)
+    })?;
+    if received == size {
+        let _ = window.app_handle().emit("annotation-copy-available", ());
+    }
+    Ok(received)
+}
+
+#[tauri::command]
+pub(super) async fn abort_annotation_copy<R: Runtime>(
+    window: WebviewWindow<R>,
+    ticket: u32,
+) -> Result<(), OpenError> {
+    with_clipboard(&window, |store| {
+        store.abort(window.label(), Some(ticket));
+        Some(())
+    })
+}
+
+#[derive(Serialize)]
+pub(super) struct CopyInfo {
+    ticket: u32,
+    size: usize,
+    marked: bool,
+}
+
+#[tauri::command]
+pub(super) async fn annotation_copy_info<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<Option<CopyInfo>, OpenError> {
+    with_clipboard(&window, |store| {
+        Some(store.info().map(|(ticket, size, marked)| CopyInfo {
+            ticket,
+            size,
+            marked,
+        }))
+    })
+}
+
+#[tauri::command]
+pub(super) async fn read_annotation_copy<R: Runtime>(
+    window: WebviewWindow<R>,
+    ticket: u32,
+    offset: usize,
+) -> Result<Chunk, OpenError> {
+    let bytes = with_clipboard(&window, |store| {
+        store.read(ticket, offset).map(<[u8]>::to_vec)
+    })?;
+    Ok(Chunk {
+        offset,
+        base64: STANDARD.encode(bytes),
+    })
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -570,6 +662,7 @@ fn destroyed<R: Runtime>(app: &AppHandle<R>, broker: &PdfOpen, label: &str) {
         let Ok(mut windows) = broker.windows.lock() else {
             return;
         };
+        windows.clipboard.abort(label, None);
         let session = windows.sessions.remove(label);
         if windows.quit_active.as_deref() == Some(label) {
             windows.quit_active = None;

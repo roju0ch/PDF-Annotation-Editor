@@ -1,6 +1,11 @@
+import {
+  checkSnapshot,
+  MAX_CLIPBOARD_BYTES,
+} from "../../core/annotations/clipboard";
 import { freeTextFontKey, resolveFreeTextFont } from "./freeTextFonts";
 import {
   pageEditingReason,
+  pageInfos,
   pageLabels,
   setLabels,
   prepareImport,
@@ -156,6 +161,62 @@ function updateAnnotation(
   }
   a.update();
 }
+// Never import identities, page trees, relationships or active actions.
+const excludedKeys = ["P", "Popup", "IRT", "Parent", "NM", "A", "AA"];
+
+function openSnapshot(bytes: AnnotationClipboard) {
+  checkSnapshot(bytes);
+  const source = new mupdf.PDFDocument(bytes);
+  try {
+    const root = source.getTrailer().get("Root");
+    if (
+      source.needsPassword() ||
+      source.wasRepaired() ||
+      source.countPages() !== 1 ||
+      root.get("AnnotationClipboard").asName() !== "PAE1"
+    )
+      throw new Error("Ungültige Annotationskopie.");
+    const [{ pdfToPage: matrix, rotation: pageRotation }] = pageInfos(source);
+    const objects = source.findPage(0).get("Annots");
+    if (
+      !objects.isArray() ||
+      !objects.length ||
+      objects.length !== root.get("AnnotationCount").asNumber() ||
+      !matrix.every(Number.isFinite) ||
+      pageRotation % 90 !== 0
+    )
+      throw new Error("Unvollständige Zwischenablage.");
+
+    // Use the very same editability checks as for a newly opened PDF. Neither
+    // a remote 'editable' bit nor a second set of geometry is authoritative.
+    const items = new AnnotationEditor(source, bytes).list(0);
+    if (
+      items.length !== objects.length ||
+      new Set(items.map((a) => a.id)).size !== items.length
+    )
+      throw new Error("Ungültige Annotationsgruppe.");
+    for (const [i, item] of items.entries()) {
+      const object = objects.get(i);
+      if (
+        !item.editable ||
+        object.asIndirect() !== item.id ||
+        object.get("Subtype").asName() !== item.type ||
+        excludedKeys.some((key) => !object.get(key).isNull())
+      )
+        throw new Error("Nicht unterstützter Zwischenablageinhalt.");
+      checkRect(item.rect);
+      if (item.type === "Ink") {
+        if (!item.ink?.length || item.ink.some((path) => !path.length))
+          throw new Error("Ungültiger Freihandpfad.");
+        for (const path of item.ink) path.forEach(checkPoint);
+      }
+    }
+    return { source, objects, items, matrix, pageRotation };
+  } catch (error) {
+    source.destroy();
+    throw error;
+  }
+}
 type RecordedOperation = {
   command: AnnotationCommand;
   createdIds: number[];
@@ -276,25 +337,33 @@ export class AnnotationEditor {
           .get(item.id)!
           .getObject()
           .forEach((value, key) => {
-            if (!["P", "Popup", "IRT", "Parent", "NM"].includes(String(key)))
-              clean.put(key, value);
+            if (!excludedKeys.includes(String(key))) clean.put(key, value);
           });
-        objects.push(graft.graftObject(clean));
+        objects.push(snapshot.addObject(graft.graftObject(clean)));
       }
-      snapshot.getTrailer().get("Root").put("AnnotationClipboard", objects);
+      // Only the source coordinate system belongs on the empty carrier page.
+      // Never graft page contents, unrelated annotations or page resources.
+      const carrier = snapshot.addPage([0, 0, 612, 792], 0, {}, "");
+      for (const key of ["MediaBox", "CropBox", "Rotate", "UserUnit"]) {
+        const value = page.getObject().getInheritable(key);
+        if (!value.isNull()) carrier.put(key, graft.graftObject(value));
+      }
+      carrier.put("Annots", objects);
+      snapshot.insertPage(-1, carrier);
+      const root = snapshot.getTrailer().get("Root");
+      root.put("AnnotationClipboard", snapshot.newName("PAE1"));
+      root.put("AnnotationCount", selected.length);
       const buffer = snapshot.saveToBuffer("compress=yes");
       try {
-        const bytes = new Uint8Array(buffer.asUint8Array());
-        if (bytes.length > 20 * 1024 * 1024)
+        if (buffer.length > MAX_CLIPBOARD_BYTES)
           throw new Error(
             "Die Auswahl überschreitet die Zwischenablagegrenze von 20 MB.",
           );
-        return {
-          bytes,
-          items: selected,
-          matrix: page.getTransform(),
-          pageRotation: page.getObject().getInheritable("Rotate").asNumber(),
-        };
+        const bytes = new Uint8Array(buffer.asUint8Array());
+        // Verify the serialized result before it can replace a valid copy or
+        // allow the caller to delete the originals during Cut.
+        openSnapshot(bytes).source.destroy();
+        return bytes;
       } finally {
         buffer.destroy();
       }
@@ -446,18 +515,10 @@ export class AnnotationEditor {
           if (c.kind !== "FreeText" || !c.autoSize)
             updateAnnotation(a, this.doc, p);
         } else if (c.action === "paste") {
-          const clip = c.clipboard;
-          if (!clip.items.length || clip.bytes.length > 20 * 1024 * 1024)
-            throw new Error("Ungültige Zwischenablage.");
           checkPoint(c.point);
-          const source = new mupdf.PDFDocument(clip.bytes);
+          const clip = openSnapshot(c.clipboard);
           const graft = this.doc.newGraftMap();
           try {
-            const objects = source
-              .getTrailer()
-              .get("Root", "AnnotationClipboard");
-            if (objects.length !== clip.items.length)
-              throw new Error("Unvollständige Zwischenablage.");
             const rects = clip.items.map((item) =>
               mupdf.Rect.transform(item.rect, clip.matrix),
             );
@@ -485,7 +546,9 @@ export class AnnotationEditor {
                 if (key !== "P") defaults.push(key);
               });
               defaults.forEach((key) => object.delete(key));
-              const copied = graft.graftObject(objects.get(index));
+              const copied = graft.graftObject(
+                clip.objects.get(index).resolve(),
+              );
               copied.forEach((value, key) => object.put(key, value));
               if (item.type === "Ink") {
                 if (!item.ink?.length)
@@ -545,7 +608,7 @@ export class AnnotationEditor {
             });
           } finally {
             graft.destroy();
-            source.destroy();
+            clip.source.destroy();
           }
         } else if (c.action === "delete-many") {
           if (!c.ids.length || new Set(c.ids).size !== c.ids.length)

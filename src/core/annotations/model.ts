@@ -1,4 +1,4 @@
-import type { Matrix, Point } from "../viewport";
+import type { Point } from "../viewport";
 /** Coordinates are unrotated PDF user-space points, not CSS or MuPDF page space. */
 export type PdfRect = [number, number, number, number];
 export type AnnotationKind = "Ink" | "Text" | "FreeText" | "Stamp";
@@ -20,12 +20,7 @@ export type Annotation = {
 };
 export type FreeTextDrag = { corner: number; offset: Point };
 /** In-memory native PDF snapshot; never written to the system clipboard. */
-export type AnnotationClipboard = {
-  bytes: Uint8Array<ArrayBuffer>;
-  items: Annotation[];
-  matrix: Matrix;
-  pageRotation: number;
-};
+export type AnnotationClipboard = Uint8Array<ArrayBuffer>;
 export type AnnotationPatch = {
   contents?: string;
   color?: string;

@@ -497,3 +497,46 @@ test("Android native image bridge bypasses denied WebView clipboard and exports 
   }
   expect(await state()).toHaveLength(2);
 });
+
+test("a blocked marker keeps a newer annotation ahead of an old PNG, while explicit image import still works", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "Clipboard permission automation requires Chromium.",
+  );
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page);
+  await page.evaluate(
+    async (base64) => {
+      const image = new Blob(
+        [Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))],
+        { type: "image/png" },
+      );
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": image }),
+      ]);
+      document.execCommand = () => false;
+    },
+    (await readFile(png)).toString("base64"),
+  );
+  await page.getByTestId("viewport").focus();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+c");
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "1 Markierung kopiert.",
+  );
+  await page.keyboard.press("Control+v");
+  const items = page.locator(".annotation-list button");
+  await expect(items).toHaveCount(2);
+  await expect(items.last()).toContainText("Independent fixture note");
+  const sheet = (await page.getByTestId("page-0").boundingBox())!;
+  await page.mouse.click(sheet.x + 20, sheet.y + 20, { button: "right" });
+  await page
+    .getByRole("menuitem", { name: "Bild aus Zwischenablage", exact: true })
+    .click();
+  await expect(items).toHaveCount(3);
+  await expect(items.last()).toContainText("Bild");
+});

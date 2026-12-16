@@ -1,5 +1,5 @@
 import { zoomWithWheel } from "./viewerInput";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type BrowserContext } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import * as mupdf from "mupdf";
 import {
@@ -169,6 +169,46 @@ async function exported(page: Page) {
     doc.destroy();
   }
 }
+// All WebViews of one simulated app share the same IPC endpoint. These small
+// snapshots each fit one chunk. Rust tests cover multi-chunk staging and races.
+async function mockClipboard(context: BrowserContext) {
+  const control = { interrupt: false, aborts: 0 };
+  let ticket = 0;
+  let marked = false;
+  let saved: { ticket: number; size: number; marked: boolean } | null = null;
+  let snapshot = "";
+  await context.exposeFunction(
+    "annotationIpc",
+    (command: string, args: Record<string, unknown>) => {
+      switch (command) {
+        case "plugin:pdf-open|begin_annotation_copy":
+          marked = args.marked === true;
+          return ++ticket;
+        case "plugin:pdf-open|append_annotation_copy":
+          if (control.interrupt || args.ticket !== ticket || args.offset !== 0)
+            throw new Error("IPC interrupted");
+          snapshot = String(args.base64);
+          saved = {
+            ticket,
+            size: Buffer.from(snapshot, "base64").length,
+            marked,
+          };
+          return saved.size;
+        case "plugin:pdf-open|abort_annotation_copy":
+          control.aborts++;
+          return;
+        case "plugin:pdf-open|annotation_copy_info":
+          return saved;
+        case "plugin:pdf-open|read_annotation_copy":
+          if (args.ticket !== saved?.ticket) throw new Error("stale read");
+          return { offset: 0, base64: snapshot };
+        default:
+          throw new Error("Unexpected annotation IPC command");
+      }
+    },
+  );
+  return control;
+}
 async function twoViewers(
   a: Page,
   b: Page,
@@ -248,11 +288,12 @@ for (const platform of ["macos", "windows", "linux"] as const) {
     ).toBe(true);
   });
 
-  test(`${platform}: two viewers keep PDFs, undo, clipboard and simultaneous native saves independent`, async ({
+  test(`${platform}: two viewers share the annotation copy and keep undo and simultaneous native saves independent`, async ({
     page,
     context,
   }) => {
     const other = await context.newPage();
+    await mockClipboard(context);
     await twoViewers(page, other, "hold", platform);
     await edit(page, "Bearbeitung ausschließlich A");
     await edit(other, "Bearbeitung ausschließlich B");
@@ -265,10 +306,10 @@ for (const platform of ["macos", "windows", "linux"] as const) {
       .click();
     await closeMenu(page);
     await page.keyboard.press(platform === "macos" ? "Meta+c" : "Control+c");
-    for (const [viewer, canPaste] of [
-      [page, true],
-      [other, false],
-    ] as const) {
+    await expect(page.locator("footer .edit-status")).toContainText(
+      "1 Markierung kopiert.",
+    );
+    for (const viewer of [page, other]) {
       await viewer.bringToFront();
       await tool(viewer, "select");
       const sheet = (await viewer.getByTestId("page-0").boundingBox())!;
@@ -280,9 +321,20 @@ for (const platform of ["macos", "windows", "linux"] as const) {
       const paste = viewer.getByRole("menuitem", {
         name: /^Einfügen\b/,
       });
-      if (canPaste) await expect(paste).toBeEnabled();
-      else await expect(paste).toBeDisabled();
-      await viewer.keyboard.press("Escape");
+      await expect(paste).toBeEnabled();
+      if (viewer === page) {
+        await viewer.keyboard.press("Escape");
+      } else {
+        await paste.click();
+        const list = other.locator(".annotation-list button");
+        await expect(list).toHaveCount(3);
+        await expect(list.last()).toContainText("Bearbeitung ausschließlich A");
+        await other
+          .getByRole("button", { name: "Rückgängig", exact: true })
+          .click();
+        await expect(list).toHaveCount(2);
+        await expect(page.locator(".annotation-list button")).toHaveCount(2);
+      }
     }
     await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
     await expect(page.locator(".annotation-list button")).toHaveCount(1);
@@ -447,3 +499,50 @@ for (const platform of [
     ).toBe(0);
   });
 }
+
+test("a failed desktop cut keeps the originals and a later window reads the last complete copy", async ({
+  page,
+  context,
+}) => {
+  const clipboard = await mockClipboard(context);
+  await nativeSaveBridge(
+    page,
+    "saved",
+    "windows",
+    [incoming(1, filenameA, sourceA)],
+    { label: "main" },
+  );
+  await page.goto("");
+  await rendered(page, filenameA);
+  await page.getByTestId("viewport").focus();
+  await page.keyboard.press("Control+a");
+  await expect(page.getByTestId("selection-outline")).toHaveCount(1);
+  await page.keyboard.press("Control+c");
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "1 Markierung kopiert.",
+  );
+  clipboard.interrupt = true;
+  await page.keyboard.press("Control+x");
+  await expect(page.getByRole("alert")).toContainText("Annotationskopie");
+  await expect.poll(() => clipboard.aborts).toBe(1);
+  expect((await saveState(page)).workerDirty).toBe(false);
+  await expect(page.locator(".annotation-list button")).toHaveCount(1);
+  const other = await context.newPage();
+  await nativeSaveBridge(
+    other,
+    "saved",
+    "windows",
+    [incoming(2, filenameB, sourceB)],
+    { label: labelB },
+  );
+  await other.goto("");
+  await rendered(other, filenameB);
+  await page.close();
+  const box = (await other.getByTestId("page-0").boundingBox())!;
+  await other.mouse.click(box.x + 25, box.y + 25, { button: "right" });
+  await other.getByRole("menuitem", { name: /^Einfügen/ }).click();
+  await expect(other.locator(".annotation-list button")).toHaveCount(2);
+  await expect(other.locator(".annotation-list button").last()).toContainText(
+    "Independent fixture note",
+  );
+});

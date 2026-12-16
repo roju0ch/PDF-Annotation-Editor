@@ -397,3 +397,36 @@ test("Android touch editing keeps a new external PDF queued until the unsaved-sw
   expect((await saveState(page)).workerDirty).toBe(false);
   await session.detach();
 });
+
+for (const platform of ["android", "ios"] as const) {
+  test(`${platform} keeps the local annotation copy across an OS document change`, async ({
+    page,
+  }) => {
+    const before = request(1, "A.pdf"),
+      after = request(2, "B.pdf", second);
+    await nativeSaveBridge(page, "saved", platform, [before]);
+    await page.goto("");
+    await rendered(page, before.fileName, 3);
+    await expect(page.locator(".annotation-list button")).toHaveCount(1);
+    await page.getByTestId("viewport").focus();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+c");
+    await expect(page.locator("footer .edit-status")).toContainText(
+      "1 Markierung kopiert.",
+    );
+    await enqueue(page, after);
+    await rendered(page, after.fileName, 1);
+    const box = (await page.getByTestId("page-0").boundingBox())!;
+    await page.mouse.click(box.x + 25, box.y + 25, { button: "right" });
+    await page.getByRole("menuitem", { name: /^Einfügen/ }).click();
+    await expect(page.locator(".annotation-list button")).toHaveCount(2);
+    await expect(page.locator(".annotation-list")).toContainText(
+      "Independent fixture note",
+    );
+    expect(
+      (await openState(page)).calls.filter((call) =>
+        call.command.includes("annotation_copy"),
+      ),
+    ).toEqual([]);
+  });
+}

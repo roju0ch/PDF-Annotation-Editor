@@ -48,6 +48,10 @@ export type NativeSaveState = {
 };
 export type TestWindow = typeof globalThis & {
   nativeSaveTest: NativeSaveState;
+  annotationIpc?: (
+    command: string,
+    args: Record<string, unknown>,
+  ) => Promise<unknown>;
 };
 export const savedName = "fixture-annotiert-gewählt.pdf";
 export const comment = "Plattform-Speichertest\nZweite Zeile";
@@ -275,6 +279,13 @@ export async function nativeSaveBridge(
               return;
             }
             if (command.startsWith("plugin:pdf-open|")) {
+              const clipboard = (globalThis as TestWindow).annotationIpc;
+              if (
+                nativeWindow &&
+                clipboard &&
+                command.includes("annotation_copy")
+              )
+                return clipboard(command, args);
               if (
                 [
                   "new_pdf_window",

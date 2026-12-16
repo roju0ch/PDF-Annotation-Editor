@@ -94,12 +94,13 @@ pub(super) fn start<R: Runtime>(
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         thread::spawn(move || {
-            let result =
-                check(first, second).unwrap_or_else(|e| serde_json::json!({"error":e.to_string()}));
+            let result = check(first.clone(), second.clone())
+                .unwrap_or_else(|e| serde_json::json!({"error":e.to_string()}));
             let temporary = report.with_extension("resize.tmp");
             if std::fs::write(&temporary, result.to_string()).is_ok() {
                 let _ = std::fs::rename(temporary, report.with_extension("resize.json"));
             }
+            super::clipboard::start(first, second, report);
         });
     });
 }

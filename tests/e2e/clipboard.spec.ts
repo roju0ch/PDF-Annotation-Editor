@@ -41,10 +41,7 @@ async function download(page: Page, path: string) {
   ).toBeEnabled();
   return new mupdf.PDFDocument(new Uint8Array(await readFile(path)));
 }
-test("right-click menus copy and cut the full selection with native paste and atomic undo", async ({
-  page,
-  browserName,
-}) => {
+async function holdFirstCopy(page: Page) {
   // Hold the first real worker copy request until its menu is inspected. This
   // reproduces slow copying without substituting a fake PDF/clipboard response.
   await page.addInitScript(() => {
@@ -72,6 +69,19 @@ test("right-click menus copy and cut the full selection with native paste and at
       } else deliver();
     };
   });
+}
+async function finishCopy(page: Page) {
+  await page.evaluate(() => {
+    const finish = (window as Window & { finishCopy?: () => void }).finishCopy;
+    if (!finish) throw new Error("Expected a pending copy request");
+    finish();
+  });
+}
+test("right-click menus copy and cut the full selection with native paste and atomic undo", async ({
+  page,
+  browserName,
+}) => {
+  await holdFirstCopy(page);
   await open(page);
   await right(page, 30, 30);
   await expect(
@@ -88,11 +98,7 @@ test("right-click menus copy and cut the full selection with native paste and at
   await expect(
     page.getByRole("menuitem", { name: /^Einfügen/ }),
   ).toBeDisabled();
-  await page.evaluate(() => {
-    const finish = (window as Window & { finishCopy?: () => void }).finishCopy;
-    if (!finish) throw new Error("Expected a pending copy request");
-    finish();
-  });
+  await finishCopy(page);
   await page.getByRole("menuitem", { name: /^Einfügen/ }).click();
   await expect(page.locator(".annotation-list button")).toHaveCount(10);
   await expect(page.getByTestId("selection-outline")).toHaveCount(5);
@@ -604,4 +610,156 @@ test("touch holds inside selection boxes preserve the selection; short taps and 
   await expect(
     page.getByRole("button", { name: "Rückgängig", exact: true }),
   ).toBeDisabled();
+});
+
+async function openOtherPdf(page: Page) {
+  await page.goto("");
+  await page
+    .getByLabel("PDF öffnen", { exact: true })
+    .setInputFiles("artifacts/fixture.pdf");
+  await expect(page.getByLabel("PDF-Seite 1")).toHaveAttribute(
+    "data-rendered",
+    "true",
+  );
+  await expect(page.locator(".annotation-list button")).toHaveCount(1);
+}
+
+async function shortcut(page: Page, key: string) {
+  await page.bringToFront();
+  await page.getByTestId("viewport").focus();
+  await page.keyboard.press("Control+" + key);
+}
+
+test("a later tab can paste a group after the source closes, until the last tab closes", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await open(page);
+  await shortcut(page, "a");
+  await shortcut(page, "c");
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "5 Markierungen kopiert.",
+  );
+  const other = await context.newPage();
+  await openOtherPdf(other);
+  await viewAction(other, "Nächste Seite");
+  await expect(other.locator(".annotation-list button")).toHaveCount(0);
+  const sheet = (await other.getByTestId("page-1").boundingBox())!;
+  const scale = sheet.width / 400;
+  await right(other, 30, 30, 1);
+  const paste = other.getByRole("menuitem", { name: /^Einfügen/ });
+  await expect(paste).toBeEnabled();
+  await page.close();
+  await paste.click();
+  await expect(other.getByTestId("selection-outline")).toHaveCount(5);
+  await shortcut(other, "v");
+  await expect(other.locator(".annotation-list button")).toHaveCount(10);
+  const doc = await download(other, `artifacts/shared-${browserName}.pdf`);
+  const target = doc.loadPage(1);
+  try {
+    expect(doc.wasRepaired()).toBe(false);
+    const native = target.getAnnotations();
+    expect(new Set(native.map((a) => a.getObject().asIndirect())).size).toBe(
+      10,
+    );
+    expect(native.every((a) => a.getObject().get("AP", "N").isStream())).toBe(
+      true,
+    );
+    expect(native.slice(5).map((a) => a.getContents())).toEqual(
+      native.slice(0, 5).map((a) => a.getContents()),
+    );
+    const start = native
+      .slice(0, 5)
+      .map((a) => (a.getType() === "Ink" ? a.getBounds() : a.getRect()));
+    // The browser rounds the synthetic click to whole CSS pixels.
+    for (const axis of [0, 1]) {
+      const delta = Math.min(...start.map((r) => r[axis])) - 30;
+      expect(Math.abs(delta) * scale).toBeLessThanOrEqual(1.01);
+    }
+  } finally {
+    target.destroy();
+    doc.destroy();
+  }
+  await other.close();
+  const fresh = await context.newPage();
+  await openOtherPdf(fresh);
+  await right(fresh, 30, 30);
+  await expect(
+    fresh.getByRole("menuitem", { name: /^Einfügen/ }),
+  ).toBeDisabled();
+});
+
+test("two different PDFs share the newest selection in both directions with independent undo", async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await open(page);
+  await openOtherPdf(other);
+  await shortcut(other, "a");
+  await shortcut(other, "c");
+  await expect(other.locator("footer .edit-status")).toContainText(
+    "1 Markierung kopiert.",
+  );
+  await shortcut(page, "v");
+  await expect(page.locator(".annotation-list button")).toHaveCount(6);
+  await shortcut(page, "a");
+  await shortcut(page, "x");
+  await expect(page.locator(".annotation-list button")).toHaveCount(0);
+  await shortcut(other, "v");
+  await expect(other.locator(".annotation-list button")).toHaveCount(7);
+  await shortcut(page, "z");
+  await expect(page.locator(".annotation-list button")).toHaveCount(6);
+  await expect(other.locator(".annotation-list button")).toHaveCount(7);
+  await shortcut(other, "z");
+  await expect(other.locator(".annotation-list button")).toHaveCount(1);
+  await shortcut(other, "y");
+  await expect(other.locator(".annotation-list button")).toHaveCount(7);
+  await expect(page.locator(".annotation-list button")).toHaveCount(6);
+});
+
+test("a delayed cut cannot replace a newer copy or delete the originals", async ({
+  page,
+  context,
+}) => {
+  await holdFirstCopy(page);
+  await open(page);
+  const other = await context.newPage();
+  await openOtherPdf(other);
+  await shortcut(page, "a");
+  await shortcut(page, "x");
+  await page.waitForFunction(() => "finishCopy" in window);
+  await shortcut(other, "a");
+  await shortcut(other, "c");
+  await expect(other.locator("footer .edit-status")).toContainText(
+    "1 Markierung kopiert.",
+  );
+  await finishCopy(page);
+  await expect(page.getByRole("alert")).toContainText("Zwischenablage");
+  await expect(page.locator(".annotation-list button")).toHaveCount(5);
+  await expect(
+    page.getByRole("button", { name: "Rückgängig", exact: true }),
+  ).toBeDisabled();
+  await shortcut(page, "v");
+  await expect(page.locator(".annotation-list button")).toHaveCount(6);
+  await expect(page.locator(".annotation-list button").last()).toContainText(
+    "Independent fixture note",
+  );
+});
+
+test("without SharedWorker the browser explains the local fallback", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "SharedWorker", { value: undefined }),
+  );
+  await openOtherPdf(page);
+  await shortcut(page, "a");
+  await shortcut(page, "c");
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "Nur in diesem Tab",
+  );
+  await shortcut(page, "v");
+  await expect(page.locator(".annotation-list button")).toHaveCount(2);
 });
