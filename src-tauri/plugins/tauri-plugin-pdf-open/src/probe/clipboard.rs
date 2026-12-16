@@ -1,0 +1,97 @@
+//! Test-only driver for two real Tauri WebViews. Only pass/fail crosses back
+//! from the DOM. All annotation data travels via the regular app commands.
+use std::{
+    error::Error,
+    path::PathBuf,
+    sync::{mpsc, Once},
+    thread,
+    time::Duration,
+};
+use tauri::{Runtime, WebviewWindow};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn wait<R: Runtime>(window: &WebviewWindow<R>, condition: &str) -> Result<()> {
+    for _ in 0..100 {
+        let (tx, rx) = mpsc::channel();
+        let script = format!(
+            "(() => {{
+               const items = document.querySelectorAll('.annotation-list button');
+               const count = items.length;
+               const selected = [...items].filter(b => b.getAttribute('aria-pressed') === 'true').length;
+               const status = document.querySelector('.edit-status')?.textContent || '';
+               return {condition};
+             }})()"
+        );
+        window.eval_with_callback(script, move |value| {
+            let _ = tx.send(value);
+        })?;
+        if rx.recv_timeout(Duration::from_secs(3))? == "true" {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Err(format!(
+        "Clipboard probe timed out in {} waiting for {condition}",
+        window.label()
+    )
+    .into())
+}
+
+fn shortcut<R: Runtime>(window: &WebviewWindow<R>, key: char) -> Result<()> {
+    window.eval(format!(
+        "for (const type of ['keydown', 'keyup']) {{
+           window.dispatchEvent(new KeyboardEvent(type, {{key:'{key}', ctrlKey:true, cancelable:true}}));
+         }}"
+    ))?;
+    Ok(())
+}
+
+fn check<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<R>) -> Result<()> {
+    wait(first, "count === 1 && !items[0].disabled")?;
+    wait(second, "count === 1 && !items[0].disabled")?;
+    shortcut(first, 'a')?;
+    wait(first, "selected === 1")?;
+    shortcut(first, 'c')?;
+    wait(first, "status.includes('1 Markierung kopiert.')")?;
+    shortcut(second, 'v')?;
+    wait(second, "count === 2 && selected === 1 && items[1].textContent.includes('Independent fixture note')")?;
+    shortcut(second, 'a')?;
+    wait(second, "selected === 2")?;
+    shortcut(second, 'x')?;
+    wait(
+        second,
+        "count === 0 && status.includes('2 Markierungen ausgeschnitten.')",
+    )?;
+    shortcut(first, 'v')?;
+    wait(
+        first,
+        "count === 3 && selected === 2 && items[1].textContent.includes('Probe stroke')",
+    )?;
+    shortcut(second, 'z')?;
+    wait(second, "count === 2")?;
+    wait(first, "count === 3")?;
+    shortcut(first, 'z')?;
+    wait(first, "count === 1")?;
+    wait(second, "count === 2")?;
+    Ok(())
+}
+
+pub(super) fn start<R: Runtime>(
+    first: WebviewWindow<R>,
+    second: WebviewWindow<R>,
+    report: PathBuf,
+) {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        thread::spawn(move || {
+            let result = check(&first, &second)
+                .map(|_| serde_json::json!({"passed":true}))
+                .unwrap_or_else(|e| serde_json::json!({"error":e.to_string()}));
+            let temporary = report.with_extension("clipboard.tmp");
+            if std::fs::write(&temporary, result.to_string()).is_ok() {
+                let _ = std::fs::rename(temporary, report.with_extension("clipboard.json"));
+            }
+        });
+    });
+}

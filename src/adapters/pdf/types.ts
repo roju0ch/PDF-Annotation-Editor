@@ -70,7 +70,7 @@ export type Payload =
       revision: number;
     } & TileRequest)
   | { type: "list"; page: number }
-  | { type: "copy"; page: number; ids: number[]; cut: boolean }
+  | { type: "copy"; page: number; ids: number[] }
   | { type: "edit"; command: AnnotationCommand }
   | { type: "export" }
   | { type: "print-copy" }

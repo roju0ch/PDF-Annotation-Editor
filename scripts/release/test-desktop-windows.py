@@ -1,7 +1,7 @@
 """Exercise native PDF delivery into two actual desktop Tauri windows.
 
 The optional native-window-tests build reports native/React state for synthetic
-PDFs and resizes one real window on macOS. This verifier does not automate Accessibility, fake a successful
+PDFs, exercises the clipboard in both windows and resizes one on macOS. This verifier does not automate Accessibility, fake a successful
 window, or expose a production command channel. The diagnostic executable is
 built separately from the regular installers.
 """
@@ -28,8 +28,9 @@ def one_page_pdf(path):
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Resources << >> /Contents 4 0 R >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Resources << >> /Contents 4 0 R /Annots [5 0 R] >>",
         b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"endstream",
+        b"<< /Type /Annot /Subtype /Ink /Rect [30 40 85 95] /InkList [[32 42 83 93]] /C [1 0 0] /Contents (Probe stroke) >>",
     ]
     output = bytearray(b"%PDF-1.7\n")
     offsets = []
@@ -37,10 +38,10 @@ def one_page_pdf(path):
         offsets.append(len(output))
         output.extend(str(index).encode() + b" 0 obj\n" + item + b"\nendobj\n")
     xref = len(output)
-    output.extend(b"xref\n0 5\n0000000000 65535 f \n")
+    output.extend(b"xref\n0 6\n0000000000 65535 f \n")
     for offset in offsets:
         output.extend(f"{offset:010d} 00000 n \n".encode())
-    output.extend(f"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    output.extend(f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
     path.write_bytes(output)
 
 
@@ -231,6 +232,14 @@ def run(app):
                 if "error" in outcome:
                     raise RuntimeError(outcome["error"])
                 print("::notice title=WKWebView PDF resize::" + json.dumps(outcome))
+            clipboard_report = report.with_suffix(".clipboard.json")
+            deadline = time.monotonic() + 60
+            while not clipboard_report.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            clipboard = json.loads(clipboard_report.read_text(encoding="utf-8"))
+            if clipboard.get("passed") is not True:
+                raise RuntimeError(clipboard.get("error", "Missing clipboard probe result"))
+            print("::notice title=Native annotation clipboard::Copied one note, cut a mixed group back and verified independent undo in two desktop windows.")
             delivery = "LaunchServices" if mac else "single-instance argv handoff"
             print(
                 "::notice title=Desktop PDF document windows::"

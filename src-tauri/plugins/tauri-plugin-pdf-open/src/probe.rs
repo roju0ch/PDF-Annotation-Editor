@@ -4,6 +4,7 @@
 //! explicitly opts in through an absolute report-file environment variable and
 //! opens synthetic documents only; there is no JavaScript filesystem command.
 
+mod clipboard;
 #[cfg(target_os = "macos")]
 mod resize;
 
@@ -91,7 +92,6 @@ pub fn record<R: Runtime>(
                 titles.get(label).and_then(serde_json::Value::as_str) == Some(expected.as_str())
             })
         });
-    #[cfg(target_os = "macos")]
     if titles_settled
         && labels.len() == 2
         && object
@@ -104,7 +104,11 @@ pub fn record<R: Runtime>(
                         .all(|r| r["hasDocument"] == true && r["busy"] == false)
             })
     {
-        resize::start(
+        #[cfg(not(target_os = "macos"))]
+        use clipboard::start;
+        #[cfg(target_os = "macos")]
+        use resize::start;
+        start(
             windows[&labels[0]].clone(),
             windows[&labels[1]].clone(),
             path.clone(),

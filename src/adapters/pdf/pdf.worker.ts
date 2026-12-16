@@ -95,15 +95,9 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
     } else if (r.type === "copy") {
       if (!editor) throw new Error("Keine PDF geöffnet.");
       const clipboard = editor.copy(r.page, r.ids);
-      if (r.cut) {
-        rasterizer?.invalidateAnnotations();
-        editor.apply({ action: "delete-many", page: r.page, ids: r.ids });
-      }
-      self.postMessage({
-        id: r.id,
-        clipboard,
-        editor: editor.state(),
-      } satisfies Reply);
+      self.postMessage({ id: r.id, clipboard } satisfies Reply, {
+        transfer: [clipboard.buffer],
+      });
     } else if (r.type === "edit") {
       if (!editor) throw new Error("Keine PDF geöffnet.");
       rasterizer?.invalidateAnnotations();

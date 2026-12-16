@@ -1,3 +1,7 @@
+import {
+  connectAnnotationClipboard,
+  type AnnotationStore,
+} from "../adapters/platform/annotationClipboard";
 import { openControlSelector } from "./CompactMenu";
 import {
   FREE_TEXT_PREFERENCES_KEY,
@@ -45,7 +49,6 @@ import {
 import type {
   Annotation,
   AnnotationCommand,
-  AnnotationClipboard,
   AnnotationKind,
   AnnotationPatch,
   EditorState,
@@ -202,7 +205,29 @@ export function useAnnotations(
     );
   }, []);
   const [hasClipboard, setHasClipboard] = useState(false);
-  const clipboard = useRef<AnnotationClipboard | null>(null);
+  const clipboard = useRef<AnnotationStore | null>(null);
+  useEffect(() => {
+    const connect = () => {
+      if (clipboard.current) return;
+      const store = connectAnnotationClipboard(() => {
+        if (clipboard.current === store) setHasClipboard(true);
+      });
+      clipboard.current = store;
+    };
+    const disconnect = () => {
+      clipboard.current?.close();
+      clipboard.current = null;
+      setHasClipboard(false);
+    };
+    connect();
+    window.addEventListener("pagehide", disconnect);
+    window.addEventListener("pageshow", connect);
+    return () => {
+      window.removeEventListener("pagehide", disconnect);
+      window.removeEventListener("pageshow", connect);
+      disconnect();
+    };
+  }, []);
   const imageInput = useRef<HTMLInputElement>(null);
   const imageDestination = useRef<{
     page: number;
@@ -216,9 +241,8 @@ export function useAnnotations(
     copy: (_cut: boolean) => {
       void _cut;
     },
-    paste: () => {},
-    image: (_file: Blob) => {
-      void _file;
+    paste: (_image?: Blob) => {
+      void _image;
     },
     closeContext: () => {},
   });
@@ -720,9 +744,11 @@ export function useAnnotations(
   const copySelection = useCallback(
     async (cut = false) => {
       const cur = current.current,
-        c = client.current;
+        c = client.current,
+        store = clipboard.current;
       if (
         !c ||
+        !store ||
         lock.current ||
         cur.formDirty ||
         cur.state.readOnly ||
@@ -740,6 +766,7 @@ export function useAnnotations(
       // Mark an explicit annotation copy in the native clipboard so an old
       // screenshot cannot override it on the next native paste event. PDF data
       // remains in memory. A synchronous copy event avoids an async permission read.
+      let marked = false;
       const mark = (event: ClipboardEvent) => {
         event.clipboardData?.setData(
           "application/x-pdf-annotation-editor",
@@ -747,12 +774,13 @@ export function useAnnotations(
         );
         event.clipboardData?.setData("text/plain", "");
         event.preventDefault();
+        marked = !!event.clipboardData;
       };
       document.addEventListener("copy", mark);
       try {
-        document.execCommand("copy");
+        marked = document.execCommand("copy") && marked;
       } catch {
-        // The internal copy remains available even if native clipboard writing is blocked.
+        marked = false;
       } finally {
         document.removeEventListener("copy", mark);
       }
@@ -760,23 +788,25 @@ export function useAnnotations(
       lock.current = true;
       setBusy(true);
       try {
-        const r = await c.request({
-          type: "copy",
-          page: cur.layout.page,
-          ids,
-          cut,
-        });
-        if (token !== epoch.current) return;
-        clipboard.current = r.clipboard!;
-        setHasClipboard(true);
-        setState(r.editor!);
+        const page = cur.layout.page;
+        await store.copy(async () => {
+          const r = await c.request({ type: "copy", page, ids });
+          return r.clipboard!;
+        }, marked);
+        if (token !== epoch.current || clipboard.current !== store) return;
         if (cut) {
+          const r = await c.request({
+            type: "edit",
+            command: { action: "delete-many", page, ids },
+          });
+          if (token !== epoch.current) return;
+          setState(r.editor!);
           setPendingInk([]);
           setSelection([]);
           invalidate();
         }
         setNotice(
-          `${ids.length} ${ids.length === 1 ? "Markierung" : "Markierungen"} ${cut ? "ausgeschnitten" : "kopiert"}.`,
+          `${ids.length} ${ids.length === 1 ? "Markierung" : "Markierungen"} ${cut ? "ausgeschnitten" : "kopiert"}.${store.hint ? " " + store.hint : ""}`,
         );
       } catch (e) {
         if (token === epoch.current)
@@ -939,41 +969,64 @@ export function useAnnotations(
   function pasteImage() {
     void insertImage(readClipboardImage);
   }
-  async function paste() {
+  async function paste(image?: Blob) {
     const cur = current.current,
-      clip = clipboard.current;
+      store = clipboard.current;
     if (
-      !clip ||
+      !store ||
       lock.current ||
       cur.formDirty ||
       cur.state.readOnly ||
       !cur.layout.pages.length
     )
       return;
-    const at =
-      contextRef.current ??
-      (lastPointer.current ? locate(lastPointer.current) : null);
-    const target =
-      at?.page === cur.layout.page
-        ? at
-        : locate(
-            { x: cur.layout.box.x / 2, y: cur.layout.box.y / 2 },
-            cur.layout.page,
-          );
+    const target = insertionTarget();
     if (!target) return;
+    const token = epoch.current;
+    lock.current = true;
+    setBusy(true);
     showDraft(null);
     closeContext();
-    setTool("select");
-    const result = await edit({
-      action: "paste",
-      page: target.page,
-      point: target.point,
-      clipboard: clip,
-    });
-    if (result)
-      setNotice(
-        `${clip.items.length} ${clip.items.length === 1 ? "Markierung" : "Markierungen"} eingefügt.`,
-      );
+    try {
+      const clip = await store.read(!!image);
+      if (
+        token !== epoch.current ||
+        clipboard.current !== store ||
+        target.page !== current.current.layout.page
+      )
+        return;
+      lock.current = false;
+      if (!clip) {
+        if (image)
+          await insertImage(() => Promise.resolve(image), target, token);
+        return;
+      }
+      setTool("select");
+      const result = await edit({
+        action: "paste",
+        page: target.page,
+        point: target.point,
+        clipboard: clip,
+      });
+      if (Array.isArray(result?.selected)) {
+        const count = result.selected.length;
+        setNotice(
+          count +
+            (count === 1 ? " Markierung" : " Markierungen") +
+            " eingefügt.",
+        );
+      }
+    } catch (error) {
+      if (token === epoch.current)
+        onError(
+          error instanceof Error ? error.message : "Einfügen fehlgeschlagen.",
+        );
+    } finally {
+      if (token === epoch.current) {
+        lock.current = false;
+        setBusy(false);
+      }
+    }
   }
   function selectionContains(point: Point, page: number) {
     const cur = current.current;
@@ -1012,6 +1065,7 @@ export function useAnnotations(
       screen,
       ...at,
     };
+    if (value.mode === "blank") clipboard.current?.refresh?.();
     contextRef.current = value;
     setContextMenu(value);
     return true;
@@ -1022,11 +1076,8 @@ export function useAnnotations(
       copy: (cut) => {
         void copySelection(cut);
       },
-      paste: () => {
-        void paste();
-      },
-      image: (file) => {
-        void insertImage(() => Promise.resolve(file));
+      paste: (image) => {
+        void paste(image);
       },
       closeContext,
     };
@@ -1070,15 +1121,12 @@ export function useAnnotations(
       const file = [...(e.clipboardData?.files ?? [])].find((f) =>
         f.type.startsWith("image/"),
       );
-      if (file) {
-        e.preventDefault();
-        clipboardActions.current.image(file);
-      } else if (e.clipboardData?.getData("text/plain")) {
+      if (!file && e.clipboardData?.getData("text/plain")) {
         onError(
           "Text oder formatierte Inhalte können noch nicht als Annotation eingefügt werden. Bitte ein PNG-/JPEG-Bild oder kopierte Annotationen verwenden.",
         );
-      } else if (clipboard.current) {
-        clipboardActions.current.paste();
+      } else {
+        clipboardActions.current.paste(file);
       }
     };
     const keyup = (e: KeyboardEvent) => {
@@ -1155,7 +1203,6 @@ export function useAnnotations(
         if (action === "a") clipboardActions.current.selectAll();
         if (action === "c" || action === "x")
           clipboardActions.current.copy(action === "x");
-        if (action === "v") clipboardActions.current.paste();
         return;
       }
       if (

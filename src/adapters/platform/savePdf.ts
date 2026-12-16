@@ -1,3 +1,4 @@
+import { base64, CHUNK_BYTES } from "./ipcChunks";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { isIosApp } from "./ios";
 
@@ -9,7 +10,6 @@ export type SaveResult =
   | { status: "download-started" };
 
 const MAX_PDF_BYTES = 150 * 1024 * 1024;
-const CHUNK_BYTES = 256 * 1024;
 /** Installed apps always use their native save bridge, never a WebView download. */
 export function usesNativeSave() {
   return isTauri();
@@ -64,14 +64,6 @@ function saveError(error: unknown): Error {
       : "Die PDF konnte nicht gespeichert werden. Bitte erneut versuchen.",
     { cause: error },
   );
-}
-
-function base64(bytes: Uint8Array<ArrayBuffer>) {
-  let binary = "";
-  // Spreading a whole 256-KiB chunk exceeds some WebViews' argument limit.
-  for (let offset = 0; offset < bytes.length; offset += 8192)
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  return btoa(binary);
 }
 
 function validatePdf(bytes: Uint8Array<ArrayBuffer>) {

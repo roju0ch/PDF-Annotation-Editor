@@ -1,3 +1,4 @@
+import { decodeChunk, CHUNK_BYTES } from "./ipcChunks";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -12,7 +13,6 @@ export const PDF_OPEN_MESSAGES = {
 };
 
 const MAX_BYTES = 100 * 1024 * 1024;
-const CHUNK_BYTES = 256 * 1024;
 const PREFIX = "plugin:pdf-open|";
 type IncomingPdf = { id: string; fileName: string; byteLength: number };
 export type PdfOpenOutcome = "opened" | "handled" | "deferred";
@@ -68,23 +68,7 @@ async function readFile(pdf: IncomingPdf, alive: () => boolean) {
       await invoke(PREFIX + "read_pdf_open", { id: pdf.id, offset }),
     );
     if (!alive()) return null;
-    if (
-      chunk?.offset !== offset ||
-      typeof chunk.base64 !== "string" ||
-      !chunk.base64.length ||
-      chunk.base64.length > 4 * Math.ceil(CHUNK_BYTES / 3) ||
-      chunk.base64.length % 4 !== 0 ||
-      !/^[A-Za-z0-9+/]*={0,2}$/.test(chunk.base64)
-    )
-      throw new Error(PDF_OPEN_MESSAGES.unavailable);
-    const decoded = atob(chunk.base64);
-    if (
-      decoded.length !== Math.min(CHUNK_BYTES, bytes.length - offset) ||
-      btoa(decoded) !== chunk.base64
-    )
-      throw new Error(PDF_OPEN_MESSAGES.unavailable);
-    for (let i = 0; i < decoded.length; i++)
-      bytes[offset + i] = decoded.charCodeAt(i);
+    decodeChunk(bytes, offset, chunk, PDF_OPEN_MESSAGES.unavailable);
   }
   // File joins the very same App.open(File) path as a file input or drop. PDF
   // parsing and annotation handling remain exclusively in the existing worker.

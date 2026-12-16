@@ -56,9 +56,12 @@ it("copies immutable native snapshots, pastes to rotated pages, and replays past
       matrix = target.getTransform(),
       anchor = transform({ x: 120, y: 200 }, matrix);
     target.destroy();
-    const sourceRects = clip.items.map((a) =>
-      mupdf.Rect.transform(a.rect, clip.matrix),
-    );
+    const original = doc.loadPage(0);
+    const sourceRects = editor
+      .list(0)
+      .filter((a) => ids.includes(a.id))
+      .map((a) => mupdf.Rect.transform(a.rect, original.getTransform()));
+    original.destroy();
     const left = Math.min(...sourceRects.map((r) => r[0])),
       top = Math.min(...sourceRects.map((r) => r[1]));
     for (const [i, item] of items.entries()) {
@@ -177,8 +180,15 @@ it("rolls back failed pastes and remaps copied identities after branching histor
     const clip = editor.copy(0, ids),
       before = editor.list(0),
       state = editor.state();
-    const bad = structuredClone(clip);
-    bad.items[1].editable = false;
+    const invalid = new mupdf.PDFDocument(clip);
+    invalid
+      .findPage(0)
+      .get("Annots", 1)
+      .put("F", mupdf.PDFAnnotation.IS_LOCKED);
+    const buffer = invalid.saveToBuffer("compress=yes");
+    const bad = new Uint8Array(buffer.asUint8Array());
+    buffer.destroy();
+    invalid.destroy();
     expect(() =>
       editor.apply({
         action: "paste",

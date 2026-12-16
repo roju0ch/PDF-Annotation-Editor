@@ -1,5 +1,7 @@
 mod cache;
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+mod clipboard;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 mod desktop;
 mod intake;
 #[cfg(all(
@@ -388,6 +390,11 @@ pub fn init<R: Runtime>(queue: PdfOpen) -> TauriPlugin<R> {
         read_pdf_open,
         finish_pdf_open,
         desktop::pick_pdf_open,
+        desktop::begin_annotation_copy,
+        desktop::append_annotation_copy,
+        desktop::abort_annotation_copy,
+        desktop::annotation_copy_info,
+        desktop::read_annotation_copy,
         desktop::new_pdf_window,
         desktop::report_window_state,
         desktop::close_pdf_window,
