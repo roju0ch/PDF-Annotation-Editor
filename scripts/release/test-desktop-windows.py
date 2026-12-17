@@ -103,6 +103,46 @@ def owned_processes(app):
     return found
 
 
+def windows_print_shortcut(pid, names, wait_for):
+    """Exercise WebView2 with Win32 input, never dispatch a DOM KeyboardEvent."""
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32")
+    user.GetForegroundWindow.restype = wintypes.HWND
+    window = wintypes.HWND(user.GetForegroundWindow())
+    owner = wintypes.DWORD()
+    title = ctypes.create_unicode_buffer(512)
+    user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+    user.GetWindowTextW(window, title, len(title))
+    filename = next((name for name in names if title.value.startswith(name)), None)
+    # Keyboard input is global. Never take focus or type into another process.
+    ctrl, key_p, key_up = 0x11, 0x50, 0x02
+    if (
+        owner.value != pid or not filename
+        or any(user.GetAsyncKeyState(key) & 0x8000 for key in (0x10, ctrl, 0x12, key_p))
+        or user.GetForegroundWindow() != window.value
+    ):
+        print("::warning::Skipped Ctrl+P smoke test. No idle foreground probe window.")
+        return
+    for key, flags in [(ctrl, 0), (key_p, 0), (key_p, key_up), (ctrl, key_up)]:
+        user.keybd_event(key, 0, flags, 0)
+
+    def preview(state):
+        labels = state["actualWindowLabels"]
+        viewers = [label for label in labels if label.startswith("print-")]
+        if not viewers:
+            return False
+        if len(labels) != 3 or len(viewers) != 1:
+            raise RuntimeError("Ctrl+P did not create exactly one PDF preview")
+        label = viewers[0]
+        return (label in state["visibleWindowLabels"]
+                and state["windowTitles"].get(label, "").endswith(" · " + filename))
+
+    wait_for("one PDF preview owned by the focused document", preview, expected_pid=pid)
+    print("::notice title=WebView2 Ctrl+P::Opened the focused PDF's preview. No print job submitted.")
+
+
 def run(app):
     app = pathlib.Path(app).resolve()
     mac = sys.platform == "darwin"
@@ -240,6 +280,8 @@ def run(app):
             if clipboard.get("passed") is not True:
                 raise RuntimeError(clipboard.get("error", "Missing clipboard probe result"))
             print("::notice title=Native annotation clipboard::Copied one note, cut a mixed group back and verified independent undo in two desktop windows.")
+            if sys.platform == "win32":
+                windows_print_shortcut(pid, (first.name, second.name), wait_for)
             delivery = "LaunchServices" if mac else "single-instance argv handoff"
             print(
                 "::notice title=Desktop PDF document windows::"

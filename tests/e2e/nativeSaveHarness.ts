@@ -32,6 +32,7 @@ export type NativeSaveState = {
   finishedOpens: string[];
   workerOpens: number;
   workerExports: number;
+  printCopies: number;
   windowCalls: { command: string; args: Record<string, unknown> }[];
   windowReports: Record<string, unknown>[];
   windowLabel: string;
@@ -124,6 +125,7 @@ export async function nativeSaveBridge(
         finishedOpens: [],
         workerOpens: 0,
         workerExports: 0,
+        printCopies: 0,
         windowCalls: [],
         windowReports: [],
         windowLabel: nativeWindow?.label ?? "main",
@@ -214,6 +216,13 @@ export async function nativeSaveBridge(
           message.type === "export"
         )
           state.workerExports++;
+        if (
+          message &&
+          typeof message === "object" &&
+          "type" in message &&
+          message.type === "print-copy"
+        )
+          state.printCopies++;
         if (
           message &&
           typeof message === "object" &&
@@ -456,6 +465,7 @@ export async function state(page: Page) {
       acknowledgements: value.acknowledgements,
       browserDownloads: value.browserDownloads,
       workerExports: value.workerExports,
+      printCopies: value.printCopies,
     };
   });
 }

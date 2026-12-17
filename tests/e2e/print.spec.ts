@@ -1,4 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { documentSwitchDialog } from "./documentSwitch";
 import * as mupdf from "mupdf";
 import {
   nativeSaveBridge,
@@ -123,13 +125,27 @@ for (const platform of ["macos", "android", "ios"] as const) {
   });
 }
 
-test("Windows native preview reports no submitted print and keeps edited PDF intact", async ({
+test("Windows IPC receives one edited PDF per menu click and held Ctrl+P", async ({
   page,
 }) => {
   await nativeSaveBridge(page, "saved", "windows");
   await openAndEdit(page);
-  await page.keyboard.press("Control+p");
   const status = page.locator("footer .edit-status");
+  const command = "plugin:desktop-save|print_pdf";
+  await menu(page, "view");
+  await page.getByLabel("Seite", { exact: true }).focus();
+  await page.keyboard.down("Control");
+  await page.keyboard.down("p");
+  await expect(status).toContainText("Druckkopie geöffnet");
+  // Repeat after the lock is released, not just while the first copy is busy.
+  await page.keyboard.down("p");
+  await page.keyboard.up("p");
+  await page.keyboard.up("Control");
+  const firstPrint = await state(page);
+  expect(firstPrint.printCopies).toBe(1);
+  expect(firstPrint.calls.filter((call) => call === command)).toHaveLength(1);
+  await menu(page, "view");
+  await page.getByRole("button", { name: "Dokument drucken …" }).click();
   await expect(status).toContainText("Druckkopie geöffnet");
   await expect(status).toContainText("Ungesicherte Änderungen");
   await expect(status).not.toContainText("Druckauftrag übergeben");
@@ -139,25 +155,103 @@ test("Windows native preview reports no submitted print and keeps edited PDF int
     workerDirty: true,
     browserDownloads: 0,
   });
-  expect(result.calls.at(-1)).toBe("plugin:desktop-save|print_pdf");
-  const transfer = result.transactions[0];
-  expect(transfer.received).toBe(transfer.expected);
-  const doc = new mupdf.PDFDocument(
-    Buffer.concat(transfer.chunks.map((chunk) => Buffer.from(chunk, "base64"))),
+  expect(result.printCopies).toBe(2);
+  expect(result.calls.filter((call) => call === command)).toHaveLength(2);
+  expect(result.transactions).toHaveLength(2);
+  await expect(page.getByRole("button", { name: "Rückgängig" })).toBeEnabled();
+  for (const transfer of result.transactions) {
+    expect(transfer.received).toBe(transfer.expected);
+    const doc = new mupdf.PDFDocument(
+      Buffer.concat(
+        transfer.chunks.map((chunk) => Buffer.from(chunk, "base64")),
+      ),
+    );
+    try {
+      expect(doc.countPages()).toBe(3);
+      const first = doc.loadPage(0);
+      try {
+        expect(
+          first.getAnnotations().some((a) => a.getContents() === comment),
+        ).toBe(true);
+      } finally {
+        first.destroy();
+      }
+    } finally {
+      doc.destroy();
+    }
+  }
+});
+
+async function blockedShortcut(page: Page) {
+  const cancelled = await page.evaluate(() => {
+    const key = new KeyboardEvent("keydown", {
+      key: "p",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    return !document.activeElement!.dispatchEvent(key);
+  });
+  expect(cancelled).toBe(true);
+  const result = await state(page);
+  expect(result.printCopies).toBe(0);
+  expect(result.transactions).toHaveLength(0);
+  expect(result.calls).not.toContain("plugin:desktop-save|print_pdf");
+}
+
+test("Windows cancels page printing without a PDF and without print permission", async ({
+  page,
+}) => {
+  await nativeSaveBridge(page, "saved", "windows");
+  await page.goto("");
+  const print = page.getByRole("button", { name: "Dokument drucken …" });
+  await menu(page, "view");
+  await expect(print).toBeDisabled();
+  await blockedShortcut(page);
+  await closeMenu(page);
+  const source = new mupdf.PDFDocument(await readFile("artifacts/fixture.pdf"));
+  const locked = source.saveToBuffer(
+    "encrypt=aes-256,owner-password=synthetic,permissions=0",
   );
   try {
-    expect(doc.countPages()).toBe(3);
-    const first = doc.loadPage(0);
-    try {
-      expect(
-        first.getAnnotations().some((a) => a.getContents() === comment),
-      ).toBe(true);
-    } finally {
-      first.destroy();
-    }
+    await page.getByLabel("PDF öffnen", { exact: true }).setInputFiles({
+      name: "locked.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(locked.asUint8Array()),
+    });
   } finally {
-    doc.destroy();
+    locked.destroy();
+    source.destroy();
   }
+  await menu(page, "view");
+  await expect(print).toHaveAttribute(
+    "title",
+    "Diese PDF erlaubt das Drucken nicht.",
+  );
+  await expect(print).toBeDisabled();
+  await blockedShortcut(page);
+});
+
+test("Windows cancels Ctrl+P even when the discard dialog stops propagation", async ({
+  page,
+}) => {
+  await nativeSaveBridge(page, "saved", "windows");
+  await openAndEdit(page);
+  await page
+    .getByLabel("PDF öffnen", { exact: true })
+    .setInputFiles("artifacts/fixture.pdf");
+  const dialog = documentSwitchDialog(page);
+  await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeFocused();
+  await blockedShortcut(page);
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  // Legacy WebView2 invokes this same hidden menu control after consuming Ctrl+P.
+  await page.evaluate(() => document.getElementById("print-document")!.click());
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "Druckkopie geöffnet",
+  );
+  expect((await state(page)).printCopies).toBe(1);
 });
 
 test("Windows preview failure is visible and a second print is possible", async ({

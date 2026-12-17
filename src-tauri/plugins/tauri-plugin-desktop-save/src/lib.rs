@@ -232,7 +232,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     let registry = Arc::new(Mutex::new(windows::Windows::default()));
     let setup_registry = registry.clone();
     let window_registry = registry.clone();
-    Builder::new("desktop-save")
+    let builder = Builder::new("desktop-save");
+    #[cfg(target_os = "windows")]
+    let builder = builder.on_webview_ready(print::guard_editor);
+    builder
         .invoke_handler(tauri::generate_handler![
             begin_pdf_save,
             append_pdf_save,

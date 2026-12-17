@@ -3651,7 +3651,7 @@ dependencies = [
  "tauri-plugin",
  "uuid",
  "webview2-com",
- "windows-core",
+ "windows",
  "zbus",
 ]
 

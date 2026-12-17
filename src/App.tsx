@@ -1438,6 +1438,7 @@ export default function App() {
           </label>
         )}
         <button
+          id="print-document"
           aria-keyshortcuts="Control+p Meta+p"
           title={
             ready && !annotation.state.canPrint
