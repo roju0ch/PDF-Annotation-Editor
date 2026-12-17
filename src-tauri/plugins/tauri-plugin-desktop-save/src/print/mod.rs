@@ -2,6 +2,11 @@
 use super::CommandError;
 use serde::Serialize;
 
+#[cfg(target_os = "windows")]
+mod editor;
+#[cfg(target_os = "windows")]
+pub(super) use editor::guard_editor;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

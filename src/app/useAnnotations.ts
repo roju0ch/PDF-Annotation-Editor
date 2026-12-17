@@ -1140,19 +1140,22 @@ export function useAnnotations(
           clipboardActions.current.paste();
       }
     };
+    // A modal can stop propagation before our bubbling shortcuts. Always
+    // cancel page printing, even when the document guards reject the request.
+    const printKey = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.key.toLowerCase() !== "p" ||
+        e.altKey ||
+        e.shiftKey
+      )
+        return;
+      e.preventDefault();
+      if (!e.isComposing && !e.repeat) void print();
+    };
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        e.key.toLowerCase() === "p" &&
-        !e.altKey &&
-        !e.shiftKey &&
-        !e.isComposing
-      ) {
-        e.preventDefault();
-        if (!e.repeat) void print();
-        return;
-      }
       if (freeTextRef.current) {
         // Keep native textarea editing/clipboard/undo intact; never export the
         // underlying PDF or run annotation shortcuts from inside this dialog.
@@ -1216,10 +1219,12 @@ export function useAnnotations(
         });
       }
     };
+    window.addEventListener("keydown", printKey, true);
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", keyup);
     window.addEventListener("paste", nativePaste);
     return () => {
+      window.removeEventListener("keydown", printKey, true);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", keyup);
       window.removeEventListener("paste", nativePaste);
