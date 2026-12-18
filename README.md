@@ -8,15 +8,15 @@ Ein lokaler PDF-Viewer und Annotationsprototyp mit React, TypeScript und MuPDF.j
 
 <!-- release-downloads:start -->
 
-<!-- release-version: 0.1.1 -->
+<!-- release-version: 0.1.2 -->
 
 | Plattform | Architektur | Version | Download |
 | --- | --- | --- | --- |
-| Windows | x64 | 0.1.1 | [Installer (.exe)](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.1/PDF-Annotation-Editor_0.1.1_windows-x64.exe) |
-| Linux | x64 | 0.1.1 | [AppImage](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.1/PDF-Annotation-Editor_0.1.1_linux-x64.AppImage) · [DEB](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.1/PDF-Annotation-Editor_0.1.1_linux-x64.deb) |
-| Android | ARM64 | 0.1.1 | [Test-APK](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.1/PDF-Annotation-Editor_0.1.1_android-arm64-test.apk) |
-| macOS | Intel (x86_64) | 0.1.1 | [DMG](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.1/PDF-Annotation-Editor_0.1.1_macos-intel.dmg) |
-| macOS | Apple Silicon (ARM64) | 0.1.1 | [DMG](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.1/PDF-Annotation-Editor_0.1.1_macos-apple-silicon.dmg) |
+| Windows | x64 | 0.1.2 | [Installer (.exe)](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.2/PDF-Annotation-Editor_0.1.2_windows-x64.exe) |
+| Linux | x64 | 0.1.2 | [AppImage](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.2/PDF-Annotation-Editor_0.1.2_linux-x64.AppImage) · [DEB](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.2/PDF-Annotation-Editor_0.1.2_linux-x64.deb) |
+| Android | ARM64 | 0.1.2 | [Test-APK](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.2/PDF-Annotation-Editor_0.1.2_android-arm64-test.apk) |
+| macOS | Intel (x86_64) | 0.1.2 | [DMG](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.2/PDF-Annotation-Editor_0.1.2_macos-intel.dmg) |
+| macOS | Apple Silicon (ARM64) | 0.1.2 | [DMG](https://github.com/roju0ch/PDF-Annotation-Editor/releases/download/v0.1.2/PDF-Annotation-Editor_0.1.2_macos-apple-silicon.dmg) |
 
 <!-- release-downloads:end -->
 
