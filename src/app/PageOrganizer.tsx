@@ -123,11 +123,12 @@ export function PageOrganizer({
     last = indices[indices.length - 1];
   const contiguous = indices.length === last - first + 1;
   const [insertion, setInsertion] = useState("end");
-  const blocked =
+  const importBlocked =
     editor.busy ||
     editor.formDirty ||
     !pages.length ||
-    !!editor.state.pageReadOnly;
+    !!editor.state.insertReadOnly;
+  const blocked = importBlocked || !!editor.state.pageReadOnly;
   const cancel = () => {
     if (gesture.current) clearTimeout(gesture.current.timer);
     gesture.current = null;
@@ -483,14 +484,14 @@ export function PageOrganizer({
         <select
           aria-label="PDF einfügen"
           value={insertion}
-          disabled={blocked}
+          disabled={importBlocked}
           onChange={(e) => setInsertion(e.target.value)}
         >
           <option value="end">Am Ende</option>
           <option value="after">Nach aktueller Seite</option>
         </select>
         <button
-          disabled={blocked}
+          disabled={importBlocked}
           onClick={() => {
             pendingImport.current = {
               at: insertion === "end" ? pages.length : page + 1,

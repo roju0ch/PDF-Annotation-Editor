@@ -1,3 +1,4 @@
+import { taggedPdf } from "../taggedPdf";
 import { compositedRaster } from "./compositedRaster";
 import { respondToDocumentSwitch } from "./documentSwitch";
 import { test, expect, type Page } from "@playwright/test";
@@ -30,6 +31,7 @@ async function fixture(path: string, labels: string[], form = false) {
   }
 }
 test.beforeAll(async () => {
+  await writeFile("artifacts/tagged.pdf", taggedPdf());
   await fixture("artifacts/Plan A.pdf", ["A1", "A2", "A3"]);
   await fixture("artifacts/Plan B.pdf", ["B1", "B2"]);
   await fixture("artifacts/pages-main.pdf", ["A", "B", "C"]);
@@ -181,6 +183,44 @@ for (const append of [true, false]) {
     );
   });
 }
+
+test("PDF drop after page 5 preserves a tagged source and lets the user append untagged pages", async ({
+  page,
+  browserName,
+}) => {
+  await open(page, "artifacts/pages-many.pdf");
+  await overview(page);
+  await page.getByLabel("Seite 5 anzeigen", { exact: true }).click();
+  await closeMenu(page);
+  await expect(page.locator(".view-toggle")).toContainText("5/50");
+  await drop(page, "artifacts/tagged.pdf");
+  await dropDialog(page).getByText("Nach der aktuellen Seite einfügen").click();
+  await expect(page.locator(".view-toggle")).toContainText("6/52");
+  await expect(page.locator("footer .edit-status")).toContainText("Tags");
+  await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
+  await expect(page.locator(".sheet")).toHaveCount(50);
+  await page.getByRole("button", { name: "Wiederholen", exact: true }).click();
+  await expect(page.locator(".sheet")).toHaveCount(52);
+  await drop(page, "artifacts/tagged.pdf");
+  await dropDialog(page).getByText("Am Ende anhängen").click();
+  await expect(page.getByRole("alert")).toContainText("Beide PDFs");
+  await overview(page);
+  await expect(page.getByText("Ausgewählte Seiten löschen")).toBeDisabled();
+  await add(page, "artifacts/pages-add.pdf");
+  await expect(page.locator(".view-toggle")).toContainText("53/54");
+  await expect(page.getByRole("alert")).not.toBeVisible();
+  const saved = await download(
+    page,
+    `artifacts/tagged-insert-${browserName}.pdf`,
+  );
+  expect(saved.slice(4, 8).map((p) => p.text)).toEqual([
+    "Page 5",
+    "B1",
+    "B2",
+    "Page 6",
+  ]);
+  expect(saved.slice(-2).map((p) => p.text)).toEqual(["D", "E"]);
+});
 
 test("PDF drop cancellation and rejected imports preserve the document and its redo history", async ({
   page,

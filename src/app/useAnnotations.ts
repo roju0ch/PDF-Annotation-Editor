@@ -414,12 +414,13 @@ export function useAnnotations(
     if (
       lock.current ||
       current.current.formDirty ||
-      current.current.state.pageReadOnly
+      current.current.state.insertReadOnly
     )
       return;
     const token = epoch.current;
     lock.current = true;
     setBusy(true);
+    onError("");
     try {
       if (file.size < 5 || file.size > 100 * 1024 * 1024)
         throw new Error("Bitte eine PDF bis 100 MB hinzufügen.");
@@ -434,7 +435,9 @@ export function useAnnotations(
       });
       if (result)
         setNotice(
-          "PDF hinzugefügt. Rückgängig entfernt alle eingefügten Seiten gemeinsam.",
+          result.editor?.pageReadOnly
+            ? "PDF hinzugefügt. Nur ein Teil der Seiten hat Tags für Screenreader."
+            : "PDF hinzugefügt. Rückgängig entfernt alle eingefügten Seiten gemeinsam.",
         );
       return !!result;
     } catch (error) {
