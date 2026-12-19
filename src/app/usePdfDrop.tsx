@@ -27,7 +27,7 @@ export function usePdfDrop(
     page: number;
   } | null>(null);
   const insertBlocked =
-    editor.state.pageReadOnly ||
+    editor.state.insertReadOnly ||
     (editor.formDirty
       ? "Eigenschaften zuerst übernehmen oder verwerfen."
       : null);

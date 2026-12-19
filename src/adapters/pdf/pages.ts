@@ -31,17 +31,34 @@ export function pageInfos(doc: mupdf.PDFDocument): PageInfo[] {
     }
   });
 }
-export function pageEditingReason(doc: mupdf.PDFDocument): string | null {
+export function pageEditingRestrictions(
+  doc: mupdf.PDFDocument,
+  readOnly: string | null = null,
+) {
   const root = doc.getTrailer().get("Root");
-  if (!root.get("AcroForm").isNull())
-    return "Seitenbearbeitung für PDFs mit Formularen wird noch nicht unterstützt.";
-  if (!root.get("StructTreeRoot").isNull())
-    return "Seitenbearbeitung für strukturierte/tagged PDFs wird noch nicht unterstützt.";
-  return null;
+  const tree = root.get("StructTreeRoot");
+  let insertReadOnly = readOnly;
+  if (!insertReadOnly && !root.get("AcroForm").isNull())
+    insertReadOnly =
+      "Seitenbearbeitung für PDFs mit Formularen wird noch nicht unterstützt.";
+  if (
+    !insertReadOnly &&
+    !tree.isNull() &&
+    tree.get("Type").asName() !== "StructTreeRoot"
+  )
+    insertReadOnly = "Die PDF enthält einen ungültigen Strukturbaum.";
+  return {
+    insertReadOnly,
+    pageReadOnly:
+      insertReadOnly ??
+      (tree.isNull()
+        ? null
+        : "Diese PDF enthält Tags. Sie können PDFs ohne Tags hinzufügen. Verschieben, Drehen und Löschen sind gesperrt."),
+  };
 }
 function importedDocumentCheck(doc: mupdf.PDFDocument) {
-  const reason = pageEditingReason(doc);
-  if (reason) throw new Error(reason);
+  const { insertReadOnly } = pageEditingRestrictions(doc);
+  if (insertReadOnly) throw new Error(insertReadOnly);
   const root = doc.getTrailer().get("Root");
   if (!root.get("OCProperties").isNull())
     throw new Error("PDFs mit Ebenen können noch nicht hinzugefügt werden.");
@@ -121,6 +138,17 @@ function explicitDestinations(doc: mupdf.PDFDocument) {
       );
     return dest;
   };
+  visitImportDictionaries(doc, (object) => {
+    const dest = object.get("Dest");
+    if (!dest.isNull()) object.put("Dest", resolve(dest));
+    if (object.get("S").asName() === "GoTo")
+      object.put("D", resolve(object.get("D")));
+  });
+}
+function visitImportDictionaries(
+  doc: mupdf.PDFDocument,
+  check: (object: mupdf.PDFObject) => void,
+) {
   if (doc.countObjects() > 200000)
     throw new Error("Die PDF enthält zu viele Objekte zum Hinzufügen.");
   const seen = new Set<number>();
@@ -133,16 +161,78 @@ function explicitDestinations(doc: mupdf.PDFDocument) {
     }
     if (++visited > 500000 || depth > 200)
       throw new Error("Die PDF-Verweisstruktur ist zu komplex zum Hinzufügen.");
-    if (object.isDictionary()) {
-      const dest = object.get("Dest");
-      if (!dest.isNull()) object.put("Dest", resolve(dest));
-      if (object.get("S").asName() === "GoTo")
-        object.put("D", resolve(object.get("D")));
-    }
+    if (object.isDictionary()) check(object);
     if (object.isDictionary() || object.isArray())
       object.forEach((child) => visit(child, depth + 1));
   };
-  visit(root, 0);
+  visit(doc.getTrailer().get("Root"), 0);
+}
+
+// A whole-document import can carry one complete logical structure. The
+// number keys in its ParentTree are document-wide, including those used by
+// annotations and Form XObjects. Never bind stray keys to the other PDF.
+function checkStructure(target: mupdf.PDFDocument, source: mupdf.PDFDocument) {
+  const original = target.getTrailer().get("Root");
+  const incoming = source.getTrailer().get("Root");
+  const taggedTarget = !original.get("StructTreeRoot").isNull();
+  const taggedSource = !incoming.get("StructTreeRoot").isNull();
+  if (!taggedSource && !taggedTarget) return;
+  if (taggedSource && taggedTarget)
+    throw new Error(
+      "Beide PDFs enthalten Tags. Zwei Strukturbäume können noch nicht sicher zusammengeführt werden.",
+    );
+  for (const root of [original, incoming]) {
+    const info = root.get("MarkInfo");
+    if (!info.isNull() && !info.isDictionary())
+      throw new Error("Die PDF enthält ungültige Angaben zu ihren Tags.");
+  }
+  const plain = taggedSource ? target : source;
+  const orphan =
+    "Eine PDF enthält Tag-Verweise ohne Strukturbaum. Einfügen ist nicht sicher möglich.";
+  if (plain.getTrailer().get("Root", "MarkInfo", "Marked").asBoolean())
+    throw new Error(orphan);
+  visitImportDictionaries(plain, (object) => {
+    if (
+      !object.get("StructParents").isNull() ||
+      !object.get("StructParent").isNull()
+    )
+      throw new Error(orphan);
+  });
+}
+
+function importStructure(
+  target: mupdf.PDFDocument,
+  source: mupdf.PDFDocument,
+  map: mupdf.PDFGraftMap,
+) {
+  const catalog = target.getTrailer().get("Root");
+  const incoming = source.getTrailer().get("Root");
+  const tree = incoming.get("StructTreeRoot");
+  if (tree.isNull() && catalog.get("StructTreeRoot").isNull()) return;
+  if (!tree.isNull()) {
+    // Use the page map so /Pg and /OBJR refer to the actual inserted objects.
+    const copy = map.graftObject(tree);
+    catalog.put("StructTreeRoot", copy);
+    // Preserve inherited language without changing the target's default.
+    const lang = incoming.get("Lang");
+    if (lang.isString()) {
+      const language = map.graftObject(lang);
+      const inherit = (kid: mupdf.PDFObject) => {
+        if (kid.get("S").isName() && kid.get("Lang").isNull())
+          kid.put("Lang", language);
+      };
+      const kids = copy.get("K");
+      if (kids.isArray()) kids.forEach(inherit);
+      else inherit(kids);
+    }
+  }
+  // The combined PDF is only partially structured. Do not claim that
+  // previously untagged pages conform to Tagged PDF conventions.
+  if (catalog.get("MarkInfo").isNull()) catalog.put("MarkInfo", {});
+  const info = catalog.get("MarkInfo");
+  info.put("Marked", false);
+  for (const flag of ["UserProperties", "Suspects"])
+    if (incoming.get("MarkInfo", flag).asBoolean()) info.put(flag, true);
 }
 export function pageLabels(doc: mupdf.PDFDocument): string[] | null {
   if (doc.getTrailer().get("Root", "PageLabels").isNull()) return null;
@@ -167,10 +257,14 @@ export function setLabels(doc: mupdf.PDFDocument, labels: string[]) {
   tree.put("Nums", nums);
   doc.getTrailer().get("Root").put("PageLabels", tree);
 }
-export function prepareImport(doc: mupdf.PDFDocument) {
-  importedDocumentCheck(doc);
-  pageInfos(doc);
-  explicitDestinations(doc);
+export function prepareImport(
+  target: mupdf.PDFDocument,
+  source: mupdf.PDFDocument,
+) {
+  importedDocumentCheck(source);
+  pageInfos(source);
+  checkStructure(target, source);
+  explicitDestinations(source);
 }
 export function importPages(
   target: mupdf.PDFDocument,
@@ -196,6 +290,7 @@ export function importPages(
         else if (key === "Rotate") page.put(key, 0);
       }
     imported.forEach((page, i) => target.insertPage(at + i, page));
+    importStructure(target, source, map);
     const outlines = source.getTrailer().get("Root", "Outlines");
     if (!outlines.isNull() && !outlines.get("First").isNull()) {
       const catalog = target.getTrailer().get("Root");

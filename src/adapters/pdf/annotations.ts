@@ -4,7 +4,7 @@ import {
 } from "../../core/annotations/clipboard";
 import { freeTextFontKey, resolveFreeTextFont } from "./freeTextFonts";
 import {
-  pageEditingReason,
+  pageEditingRestrictions,
   pageInfos,
   pageLabels,
   setLabels,
@@ -243,7 +243,7 @@ export class AnnotationEditor {
       canRedo: this.doc.canRedo(),
       canPrint: this.doc.hasPermission("print"),
       readOnly: this.readOnly,
-      pageReadOnly: this.readOnly ?? pageEditingReason(this.doc),
+      ...pageEditingRestrictions(this.doc, this.readOnly),
     };
   }
   list(index: number): Annotation[] {
@@ -799,7 +799,8 @@ export class AnnotationEditor {
     }
   }
   private editPages(c: PageCommand): number[] | null {
-    const reason = pageEditingReason(this.doc);
+    const { insertReadOnly, pageReadOnly } = pageEditingRestrictions(this.doc);
+    const reason = c.action === "insert-pdf" ? insertReadOnly : pageReadOnly;
     if (reason) throw new Error(reason);
     const count = this.doc.countPages();
     let source: mupdf.PDFDocument | undefined;
@@ -867,7 +868,7 @@ export class AnnotationEditor {
         if (protectedSource) throw new Error(protectedSource);
         if (count + source.countPages() > 2000)
           throw new Error("Zusammen sind maximal 2000 Seiten erlaubt.");
-        prepareImport(source);
+        prepareImport(this.doc, source);
       }
       const before = this.doc.getJournal().position;
       const hadRedo = this.doc.canRedo();

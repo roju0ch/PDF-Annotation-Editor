@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import * as m from "mupdf";
 import { expect, it, vi } from "vitest";
 import { AnnotationEditor } from "../src/adapters/pdf/annotations";
+import { taggedPdf } from "./taggedPdf";
 import { pageInfos } from "../src/adapters/pdf/pages";
 import { movePageOrder } from "../src/core/document/pages";
 function input() {
@@ -174,6 +175,120 @@ it("imports all native pages/annotations and named links/bookmarks, then edits/r
     doc.destroy();
   }
 });
+
+function checkImportedTags(doc: m.PDFDocument, at: number) {
+  const root = doc.getTrailer().get("Root");
+  const tree = root.get("StructTreeRoot");
+  const section = tree.get("K");
+  const nums = tree.get("ParentTree", "Nums");
+  const link = doc.findPage(at).get("Annots", 0);
+  expect(root.get("MarkInfo", "Marked").asBoolean()).toBe(false);
+  expect(root.get("MarkInfo", "UserProperties").asBoolean()).toBe(true);
+  expect(section.get("P").asIndirect()).toBe(tree.asIndirect());
+  expect(section.get("Lang").asString()).toBe("de-CH");
+  for (const i of [0, 1]) {
+    const page = doc.findPage(at + i);
+    const paragraph = section.get("K", i * 2);
+    expect(page.get("StructParents").asNumber()).toBe(i);
+    expect(paragraph.get("Pg").asIndirect()).toBe(page.asIndirect());
+    expect(nums.get(i * 2 + 1, 0).asIndirect()).toBe(paragraph.asIndirect());
+  }
+  expect(link.get("StructParent").asNumber()).toBe(2);
+  expect(nums.get(5, "K", "Obj").asIndirect()).toBe(link.asIndirect());
+  expect(link.get("Dest", 0).asIndirect()).toBe(
+    doc.findPage(at + 1).asIndirect(),
+  );
+}
+
+it("imports a whole structure with native pages, links and language in one journal step", () => {
+  const original = input(),
+    doc = new m.PDFDocument(original);
+  const editor = new AnnotationEditor(doc, original);
+  try {
+    const before = editor.state();
+    editor.apply({
+      action: "insert-pdf",
+      at: 2,
+      name: "Tags.pdf",
+      bytes: taggedPdf(),
+    });
+    expect(doc.countPages()).toBe(5);
+    checkImportedTags(doc, 2);
+    expect(editor.state().insertReadOnly).toBeNull();
+    expect(editor.state().pageReadOnly).toContain("Tags");
+    expect(() =>
+      editor.apply({ action: "delete-pages", indices: [2] }),
+    ).toThrow("Tags");
+    editor.apply({ action: "undo" });
+    expect(doc.countPages()).toBe(3);
+    expect(editor.state()).toEqual({ ...before, canRedo: true });
+    expect(doc.getTrailer().get("Root", "StructTreeRoot").isNull()).toBe(true);
+    expect(doc.getTrailer().get("Root", "MarkInfo").isNull()).toBe(true);
+    editor.apply({ action: "redo" });
+    checkImportedTags(doc, 2);
+    const saved = new m.PDFDocument(editor.export());
+    try {
+      expect(saved.wasRepaired()).toBe(false);
+      checkImportedTags(saved, 2);
+    } finally {
+      saved.destroy();
+    }
+  } finally {
+    doc.destroy();
+  }
+});
+
+it("protects an existing structure from collisions without losing redo", () => {
+  const original = taggedPdf(),
+    doc = new m.PDFDocument(original);
+  const editor = new AnnotationEditor(doc, original);
+  const insert = (data: Uint8Array<ArrayBuffer>) =>
+    editor.apply({
+      action: "insert-pdf",
+      at: 2,
+      name: "Extra.pdf",
+      bytes: data,
+    });
+  try {
+    const root = doc.getTrailer().get("Root");
+    const tree = root.get("StructTreeRoot").asIndirect();
+    insert(input());
+    expect(root.get("StructTreeRoot").asIndirect()).toBe(tree);
+    expect(root.get("MarkInfo", "Marked").asBoolean()).toBe(false);
+    editor.apply({ action: "undo" });
+    const before = editor.state();
+    expect(before.canRedo).toBe(true);
+    expect(() => insert(taggedPdf())).toThrow("Beide PDFs");
+    const plain = new m.PDFDocument(input());
+    try {
+      plain.findPage(0).get("Annots", 0).put("StructParent", 2);
+      expect(() => insert(bytes(plain))).toThrow("ohne Strukturbaum");
+    } finally {
+      plain.destroy();
+    }
+    expect(editor.state()).toEqual(before);
+    expect(doc.getTrailer().get("Root", "MarkInfo", "Marked").asBoolean()).toBe(
+      true,
+    );
+    editor.apply({ action: "redo" });
+    expect(doc.countPages()).toBe(5);
+    const saved = new m.PDFDocument(editor.export());
+    try {
+      expect(
+        saved
+          .getTrailer()
+          .get("Root", "StructTreeRoot", "K", "K", 2, "Pg")
+          .asIndirect(),
+      ).toBe(saved.findPage(1).asIndirect());
+      expect(saved.getTrailer().get("Root", "Lang").asString()).toBe("de-CH");
+    } finally {
+      saved.destroy();
+    }
+  } finally {
+    doc.destroy();
+  }
+});
+
 it("rejects invalid permutations and unsupported imports without changing the document/history", () => {
   const original = input(),
     doc = new m.PDFDocument(original),

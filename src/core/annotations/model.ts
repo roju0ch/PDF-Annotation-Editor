@@ -86,6 +86,7 @@ export type EditorState = {
   canRedo: boolean;
   canPrint: boolean;
   readOnly: string | null;
+  insertReadOnly?: string | null;
   pageReadOnly?: string | null;
 };
 export const annotationLabels: Record<string, string> = {
