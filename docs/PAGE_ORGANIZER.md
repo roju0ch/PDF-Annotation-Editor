@@ -12,6 +12,21 @@ Das **Seitensymbol** in der Hauptleiste öffnet die Seitenübersicht als überla
 - Jede Gruppenverschiebung, Löschung, Drehung und jeder Import ist ein einzelner **Rückgängig-/Wiederholen**-Schritt. Offene Änderungen im Eigenschaftenformular müssen zuerst übernommen oder verworfen werden. Bei identischer Seitenreihenfolge entsteht kein Journal-Eintrag.
 - **PDF herunterladen** exportiert die verbleibenden Seiten in der angezeigten Reihenfolge einschließlich importierter Seiten. Originaldateien werden nicht verändert. Ohne Export gehen Änderungen beim Schließen verloren.
 
+## Eine PDF auf die Arbeitsfläche ziehen
+
+Im leeren Fenster öffnet sich die abgelegte PDF direkt. Bei einem geöffneten Dokument zeigt der Dialog den Dateinamen der abgelegten PDF und die aktuelle Seitenposition im Ziel an.
+
+- **Am Ende anhängen** ist vorausgewählt. Die Eingabetaste fügt alle Seiten am Dokumentende ein.
+- **Nach der aktuellen Seite einfügen** übernimmt alle Seiten direkt hinter der beim Ablegen angezeigten Seite.
+- **Als neues Dokument öffnen** wechselt im selben Fenster zur abgelegten PDF. Bei ungesicherten Änderungen fragt der Editor vorher nach.
+- **Abbrechen** oder **Escape** belässt das Dokument unverändert.
+
+Beide Einfügevarianten verwenden denselben Import wie **PDF hinzufügen …**. Bei einem Ziel mit drei Seiten und zwei neuen Seiten zeigt der Editor nach dem Anhängen Seite 4 von 5. Beim Einfügen nach Seite 2 zeigt er Seite 3 von 5. Markierungen bleiben auf ihren ursprünglichen Seiten. Erst ein manueller Export oder Speichervorgang schreibt eine Datei.
+
+Pro Vorgang eine PDF ablegen. Während der Verarbeitung erst den Abschluss abwarten und die Datei dann erneut ablegen. Ein abgelehnter Import erhält das Dokument und den bisherigen Rückgängig-/Wiederholen-Verlauf.
+
+![Auswahl beim Ablegen von Plan B auf Seite 2 von Plan A](images/pdf-drop.png)
+
 ## Erhalt der PDF-Objekte
 
 Beim Umsortieren werden die Einträge im nativen PDF-Seitenbaum versetzt. Der Dokumentkatalog bleibt erhalten. Beim Wechsel zwischen Baumzweigen übernimmt die Seite ihre wirksamen Ressourcen, Seitenrahmen und Drehung. Drehungen ändern ausschließlich den nativen `/Rotate`-Wert der ausgewählten Seite und überschreiben dabei gegebenenfalls einen geerbten Wert. Seiteninhalt, CropBox und Annotationsdictionarys bleiben beim Drehen unverändert. PDF-Anzeigen berücksichtigen weiterhin die vorhandenen Annotationsflags (z. B. `NoRotate` für aufrechte Notizsymbole). Beim Import wird eine fehlende Quelldrehung explizit als 0° übernommen, damit sie keine Drehung vom Seitenbaum des Zieldokuments erbt. Der Import überträgt native Seitenobjekte und deren Ressourcen, Annotationen und Appearance-Streams mit einer gemeinsamen MuPDF-GraftMap. Kein Rastern oder Flattening. Nicht unterstützte Annotationen bleiben erhalten. Popup-/Antwortbeziehungen und interne Seitenverweise werden mitkopiert. Benannte interne Ziele der Quelldatei werden vor dem Kopieren zu expliziten Seitenzielen aufgelöst, damit gleiche Zielnamen unterschiedlicher PDFs nicht kollidieren. Importierte Lesezeichen werden unter dem Quelldateinamen zusammengefasst. Vorhandene explizite Seitenbeschriftungen bleiben den physischen Seiten zugeordnet; die Oberfläche zeigt Positionen ab 1.
@@ -41,6 +56,8 @@ Alle Prüfdokumente sind synthetisch.
 
 - `npm test` erzeugt die Basis-PDF und führt die Unit-Tests aus. `tests/pages.test.ts` prüft Einfügepositionen, stabile Blattobjekte in verschachtelten Seitenbäumen, übernommene Seitengrößen und Drehungen, Import, native Annotationen, Popup-/Antwortbeziehungen und Seitenbeschriftungen. Tests für Startansicht, benannte und explizite Ziele und Lesezeichen prüfen Umsortieren, Löschen, Undo/Redo und Wiederöffnen. Fehlerfälle umfassen sämtliche Seiten, Schreibschutz, Formulare, strukturierte Dokumente und einen simulierten Fehler nach der ersten nativen Löschung.
 - `npm run test:e2e -- tests/e2e/pages.spec.ts` prüft Klick, Strg/Cmd, Umschaltbereich, Touch-Auswahl, Wischen, Langdruck, Tastaturverschiebung, Bestätigung und Abbruch, Import, Rotation, Undo/Redo, Export sowie den Dokumentwechsel. Beim Ziehen über 50 Seiten prüft der Test die Gruppe am Listenende im exportierten PDF.
+- `npm run test:e2e -- tests/e2e/pages.spec.ts tests/e2e/external-open.spec.ts --grep "PDF drop"` prüft das Ablegen, beide Seitenfolgen, neu erstellte Notizen auf A1 und A3, erneutes Lesen der Exporte sowie Fehler und Abbruch. Die Übergabe eines weiteren Dokuments und das Speichern im macOS-Fenster werden hier über simulierte Plattformaufrufe geprüft.
+- Im Hauptfenster und in neu erstellten Desktop-Fenstern überlässt Tauri die Dateiübergabe der WebView. Die separate Diagnose-App im Workflow **Desktop installation packages** löst synthetische Datei-Drops in zwei echten WebViews aus und prüft Seitenpositionen und Rückgängig. Die Übergabe aus dem [Dateimanager des jeweiligen Systems](MULTIPLE_WINDOWS.md#cloud-prüfung-und-abnahme) bleibt ein manueller Test.
 - `npm run typecheck`, `npm run lint` und `npm run build` prüfen Typen, statische Regeln und den Produktionsbuild. Der Pull Request dokumentiert die tatsächlich ausgeführten Läufe und die unabhängige Prüfung des Lösch-Exports mit Poppler.
 
 Bei Einführung der Gruppenbearbeitung bestanden lokal alle 177 Unit-Tests und alle 98 Chromium-End-to-End-Tests. Poppler las im Lösch-Export zwei Seiten mit den erwarteten Texten B und E.

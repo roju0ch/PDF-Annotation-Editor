@@ -32,7 +32,7 @@ fn wait<R: Runtime>(window: &WebviewWindow<R>, condition: &str) -> Result<()> {
         thread::sleep(Duration::from_millis(100));
     }
     Err(format!(
-        "Clipboard probe timed out in {} waiting for {condition}",
+        "Editor probe timed out in {} waiting for {condition}",
         window.label()
     )
     .into())
@@ -47,7 +47,7 @@ fn shortcut<R: Runtime>(window: &WebviewWindow<R>, key: char) -> Result<()> {
     Ok(())
 }
 
-fn check<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<R>) -> Result<()> {
+fn check_clipboard<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<R>) -> Result<()> {
     wait(first, "count === 1 && !items[0].disabled")?;
     wait(second, "count === 1 && !items[0].disabled")?;
     shortcut(first, 'a')?;
@@ -77,6 +77,46 @@ fn check<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<R>) -> Res
     Ok(())
 }
 
+// Exercise the installed engine's File/DataTransfer implementation in each
+// actual editor WebView. The OS drag source itself remains a manual check.
+fn check_drop<R: Runtime>(
+    window: &WebviewWindow<R>,
+    action: &str,
+    focused: &str,
+    original_count: usize,
+) -> Result<()> {
+    window.eval(include_str!("drop.js"))?;
+    wait(
+        window,
+        "!!document.querySelector('dialog[open] .pdf-drop-actions')",
+    )?;
+    window.eval(format!(
+        "[...document.querySelectorAll('.pdf-drop-actions button')].find(b => b.textContent === '{action}').click()"
+    ))?;
+    wait(
+        window,
+        &format!("document.querySelector('.view-toggle span').textContent === '{focused}' && status.includes('PDF hinzugefügt')"),
+    )?;
+    shortcut(window, 'z')?;
+    wait(
+        window,
+        &format!("document.querySelectorAll('.sheet').length === {original_count} && !status.includes('Verarbeitung')"),
+    )
+}
+
+fn check_editor<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<R>) -> Result<()> {
+    check_clipboard(first, second)?;
+    first.eval("document.querySelector('[aria-label=\"Nächste Seite\"]').click()")?;
+    wait(
+        first,
+        "document.querySelector('.view-toggle span').textContent === '2/3'",
+    )?;
+    check_drop(first, "Nach der aktuellen Seite einfügen", "3/5", 3)?;
+    check_drop(first, "Am Ende anhängen", "4/5", 3)?;
+    check_drop(second, "Am Ende anhängen", "2/3", 1)?;
+    wait(second, "count === 2")
+}
+
 pub(super) fn start<R: Runtime>(
     first: WebviewWindow<R>,
     second: WebviewWindow<R>,
@@ -85,12 +125,12 @@ pub(super) fn start<R: Runtime>(
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         thread::spawn(move || {
-            let result = check(&first, &second)
+            let result = check_editor(&first, &second)
                 .map(|_| serde_json::json!({"passed":true}))
                 .unwrap_or_else(|e| serde_json::json!({"error":e.to_string()}));
-            let temporary = report.with_extension("clipboard.tmp");
+            let temporary = report.with_extension("editor.tmp");
             if std::fs::write(&temporary, result.to_string()).is_ok() {
-                let _ = std::fs::rename(temporary, report.with_extension("clipboard.json"));
+                let _ = std::fs::rename(temporary, report.with_extension("editor.json"));
             }
         });
     });

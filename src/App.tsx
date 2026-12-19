@@ -15,7 +15,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { PageOrganizer } from "./app/PageOrganizer";
 import { AnnotationContextMenu } from "./app/AnnotationContextMenu";
 import { FreeTextDialog } from "./app/FreeTextDialog";
-import { useDocumentDiscardDialog } from "./app/DocumentDiscardDialog";
+import { useDocumentDiscardDialog } from "./app/DocumentDialog";
+import { usePdfDrop } from "./app/usePdfDrop";
 import { useAnnotations } from "./app/useAnnotations";
 import {
   AnnotationToolbar,
@@ -1259,8 +1260,28 @@ export default function App() {
     return "handled";
   }
   const ready = pages.length > 0;
+  const pdfDrop = usePdfDrop(
+    stage,
+    annotation,
+    { generation, name, page, pageCount: pages.length },
+    open,
+    setError,
+  );
   return (
-    <main className={ios ? "ios-app" : undefined}>
+    <main
+      className={ios ? "ios-app" : undefined}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = stage.current?.contains(e.target as Node)
+          ? "copy"
+          : "none";
+      }}
+      onDrop={(e) => {
+        // Never let a file dropped outside the stage navigate away from the editor.
+        if (e.dataTransfer.files.length) e.preventDefault();
+      }}
+    >
       <header>
         <div className="document-controls">
           <label className="open" title="PDF öffnen">
@@ -1599,6 +1620,7 @@ export default function App() {
       <AnnotationToolbar editor={annotation} ready={ready} />
       <FreeTextDialog editor={annotation} returnFocus={stage} />
       {discard.dialog}
+      {pdfDrop.dialog}
       <PageOrganizer
         key={generation.current}
         pages={pages}
@@ -1636,11 +1658,10 @@ export default function App() {
           aria-label="PDF-Arbeitsfläche"
           aria-busy={loading}
           onKeyDown={keyNavigate}
-          onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            const f = e.dataTransfer.files[0];
-            if (f) void open(f);
+            cancelTouchMomentum.current();
+            pdfDrop.accept(e.dataTransfer.files);
           }}
         >
           {!ready && (

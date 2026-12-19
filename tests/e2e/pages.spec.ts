@@ -3,7 +3,7 @@ import { respondToDocumentSwitch } from "./documentSwitch";
 import { test, expect, type Page } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import * as m from "mupdf";
-import { menu, closeMenu } from "./menus";
+import { menu, closeMenu, tool, viewAction } from "./menus";
 async function fixture(path: string, labels: string[], form = false) {
   const doc = new m.PDFDocument(),
     font = doc.addSimpleFont(new m.Font("Helvetica"));
@@ -30,6 +30,8 @@ async function fixture(path: string, labels: string[], form = false) {
   }
 }
 test.beforeAll(async () => {
+  await fixture("artifacts/Plan A.pdf", ["A1", "A2", "A3"]);
+  await fixture("artifacts/Plan B.pdf", ["B1", "B2"]);
   await fixture("artifacts/pages-main.pdf", ["A", "B", "C"]);
   await fixture("artifacts/pages-add.pdf", ["D", "E"]);
   await fixture(
@@ -99,6 +101,150 @@ async function add(page: Page, file: string, where = "end") {
     .click();
   await (await chooser).setFiles(file);
 }
+
+const dropDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "PDF hinzufügen oder öffnen?" });
+const drop = (page: Page, files: string | string[] = "artifacts/Plan B.pdf") =>
+  page.getByTestId("viewport").drop({ files });
+
+for (const append of [true, false]) {
+  test(`PDF drop ${append ? "at the end" : "after page 2"} keeps unsaved notes through undo, redo and export`, async ({
+    page,
+    browserName,
+  }) => {
+    await page.goto("");
+    await drop(page, "artifacts/Plan A.pdf");
+    await expect(page.locator(".filename")).toHaveText("Plan A.pdf");
+    await expect(dropDialog(page)).not.toBeVisible();
+    // Mark both sides of the insertion point before dropping the second PDF.
+    for (const i of [1, 3]) {
+      if (i === 3) {
+        await viewAction(page, "Nächste Seite");
+        await viewAction(page, "Nächste Seite");
+      }
+      await tool(page, "Text", `Neu A${i}`);
+      await page.getByTestId(`page-${i - 1}`).click();
+      await expect(page.locator(".annotation-list")).toContainText(`Neu A${i}`);
+    }
+    await viewAction(page, "Vorherige Seite");
+    await expect(page.locator(".view-toggle")).toContainText("2/3");
+    await drop(page);
+    const dialog = dropDialog(page);
+    await expect(dialog).toContainText("Plan B.pdf");
+    await expect(dialog).toContainText("Seite 2 von 3");
+    await expect(dialog.getByText("Am Ende anhängen")).toBeFocused();
+    if (append) {
+      await page.screenshot({ path: `artifacts/pdf-drop-${browserName}.png` });
+      await page.keyboard.press("Enter");
+    } else {
+      await dialog.getByText("Nach der aktuellen Seite einfügen").click();
+    }
+    const first = append ? 4 : 3;
+    await expect(page.locator(".view-toggle")).toContainText(`${first}/5`);
+    await expect(page.locator(".filename")).toHaveText("Plan A.pdf");
+    await expect(page.locator(".annotation-list")).toContainText("Note B1");
+    await overview(page);
+    await expect(page.locator(".page-card")).toHaveCount(5);
+    await expect(page.getByLabel(`Miniatur Seite ${first}`)).toHaveAttribute(
+      "data-rendered",
+      "true",
+    );
+    await expect(page.getByLabel(`Seite ${first} anzeigen`)).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await closeMenu(page);
+    await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
+    await expect(page.locator(".sheet")).toHaveCount(3);
+    await expect(page.locator("footer .edit-status")).toContainText(
+      "Ungesicherte Änderungen",
+    );
+    await page
+      .getByRole("button", { name: "Wiederholen", exact: true })
+      .click();
+    await expect(page.locator(".sheet")).toHaveCount(5);
+    const saved = await download(
+      page,
+      `artifacts/drop-${append ? "end" : "after"}-${browserName}.pdf`,
+    );
+    const labels = append
+      ? ["A1", "A2", "A3", "B1", "B2"]
+      : ["A1", "A2", "B1", "B2", "A3"];
+    expect(saved).toEqual(
+      labels.map((text) => ({
+        text,
+        comments:
+          text === "A1" || text === "A3"
+            ? [`Note ${text}`, `Neu ${text}`]
+            : [`Note ${text}`],
+      })),
+    );
+  });
+}
+
+test("PDF drop cancellation and rejected imports preserve the document and its redo history", async ({
+  page,
+}) => {
+  await open(page);
+  await drop(page);
+  await dropDialog(page).getByText("Am Ende anhängen").click();
+  await expect(page.locator(".sheet")).toHaveCount(5);
+  await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
+  await expect(page.locator(".sheet")).toHaveCount(3);
+  await drop(page, ["artifacts/Plan A.pdf", "artifacts/Plan B.pdf"]);
+  await expect(page.getByRole("alert")).toContainText("einzelne PDF");
+  await drop(page);
+  await dropDialog(page).getByText("Abbrechen").click();
+  await expect(page.getByTestId("viewport")).toBeFocused();
+  await drop(page);
+  await page.keyboard.press("Control+y");
+  await page.keyboard.press("Escape");
+  await expect(dropDialog(page)).not.toBeVisible();
+  await drop(page, "artifacts/pages-form.pdf");
+  await dropDialog(page).getByText("Nach der aktuellen Seite einfügen").click();
+  await expect(page.getByRole("alert")).toContainText("Formular");
+  await expect(page.locator(".filename")).toHaveText("pages-main.pdf");
+  await expect(page.locator(".sheet")).toHaveCount(3);
+  await page.getByRole("button", { name: "Wiederholen", exact: true }).click();
+  await expect(page.locator(".sheet")).toHaveCount(5);
+});
+
+test("PDF drop only replaces a dirty document after an explicit choice and confirmation", async ({
+  page,
+}) => {
+  await open(page);
+  await tool(page, "Text", "Entwurf");
+  await page.getByTestId("page-0").click();
+  await expect(page.locator(".annotation-list")).toContainText("Entwurf");
+  for (const accept of [false, true]) {
+    await drop(page);
+    await dropDialog(page).getByText("Als neues Dokument öffnen").click();
+    await respondToDocumentSwitch(page, accept);
+    if (!accept) {
+      await expect(page.locator(".filename")).toHaveText("pages-main.pdf");
+      await expect(page.locator(".annotation-list")).toContainText("Entwurf");
+    }
+  }
+  await expect(page.locator(".filename")).toHaveText("Plan B.pdf");
+  await expect(page.locator(".sheet")).toHaveCount(2);
+  await expect(page.locator(".annotation-list")).toContainText("Note B1");
+});
+
+test("PDF drop explains blocked insertion in a form PDF and still allows opening", async ({
+  page,
+}) => {
+  await open(page, "artifacts/pages-form.pdf");
+  await drop(page);
+  const dialog = dropDialog(page);
+  await expect(dialog).toContainText("Formular");
+  await expect(dialog.getByText("Am Ende anhängen")).toBeDisabled();
+  await expect(
+    dialog.getByText("Nach der aktuellen Seite einfügen"),
+  ).toBeDisabled();
+  await dialog.getByText("Als neues Dokument öffnen").click();
+  await expect(page.locator(".filename")).toHaveText("Plan B.pdf");
+});
+
 test("drag page order, insert PDF after current page, undo/redo and export preserve comments and contents", async ({
   page,
   browserName,

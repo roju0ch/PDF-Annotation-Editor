@@ -372,6 +372,8 @@ fn focus<R: Runtime>(app: &AppHandle<R>, label: &str) {
 
 fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<(), OpenError> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        // As in tauri.conf.json, let the WebView deliver File objects to the PDF stage.
+        .disable_drag_drop_handler()
         .title("PDF Viewer")
         .inner_size(1280.0, 850.0)
         .min_inner_size(400.0, 400.0)

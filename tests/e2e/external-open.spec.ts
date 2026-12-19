@@ -301,6 +301,55 @@ test("invalid, corrupt and unreadable external PDFs retain the current document 
     .toHaveLength(4);
 });
 
+test("PDF drop in a macOS window keeps its target across queued opens and ignores drops during save", async ({
+  page,
+}) => {
+  const target = request(1, "Plan.pdf");
+  await nativeSaveBridge(page, "hold", "macos", [target], { label: "main" });
+  await page.goto("");
+  await rendered(page, target.fileName, 3);
+  const stage = page.getByTestId("viewport");
+  const drop = () =>
+    stage.drop({
+      files: {
+        name: "Zusatz.pdf",
+        mimeType: "application/pdf",
+        buffer: second,
+      },
+    });
+  await drop();
+  const dialog = page.getByRole("dialog", {
+    name: "PDF hinzufügen oder öffnen?",
+  });
+  await expect(dialog).toContainText("Zusatz.pdf");
+  const next = request(2, "Nächster Plan.pdf", second);
+  await enqueue(page, next);
+  await dialog.getByText("Am Ende anhängen").click();
+  // The queued open must see the unsaved import, never consume it itself.
+  await respondToDocumentSwitch(page, false);
+  await expect(page.locator(".filename")).toHaveText(target.fileName);
+  await expect(page.locator(".view-toggle")).toContainText("4/4");
+  await expect
+    .poll(async () => (await openState(page)).finished)
+    .toEqual([target.id, next.id]);
+  expect((await saveState(page)).calls).toEqual([]);
+  await saveButton(page).click();
+  await expect
+    .poll(async () => (await saveState(page)).pendingFinish)
+    .toBe(true);
+  expect((await saveState(page)).transactions[0].sourceId).toBe(target.id);
+  await drop();
+  await expect(page.getByRole("alert")).toContainText("laufenden Vorgang");
+  await expect(dialog).not.toBeVisible();
+  await page.evaluate(() =>
+    (globalThis as TestWindow).nativeSaveTest.release!("saved"),
+  );
+  await enqueue(page, { ...next, id: id(3) });
+  await rendered(page, next.fileName, 1);
+  await expect(page.locator(".sheet")).toHaveCount(1);
+  await expect(dialog).not.toBeVisible();
+});
+
 test("an external open arriving during a native save waits for verified completion without interrupting export", async ({
   page,
   browserName,

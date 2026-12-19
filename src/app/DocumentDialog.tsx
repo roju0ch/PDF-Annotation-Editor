@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 
@@ -62,42 +63,61 @@ export function useDocumentDiscardDialog(
   );
   return {
     request,
-    dialog: (
-      <DocumentDiscardDialog
-        open={open}
-        action={action}
-        onDecision={decide}
+    dialog: open && (
+      <DocumentDialog
+        title="Ungesicherte Änderungen"
+        description={
+          action === "close"
+            ? "Ungesicherte Änderungen verwerfen und dieses Fenster schließen?"
+            : action === "close-document"
+              ? "Ungesicherte Änderungen verwerfen und dieses Dokument schließen?"
+              : "Ungesicherte Änderungen verwerfen und eine andere PDF öffnen?"
+        }
+        onCancel={() => decide(false)}
         focusTarget={focusTarget}
         returnFocus={returnFocus}
-      />
+      >
+        <div className="document-discard-actions">
+          <button type="button" onClick={() => decide(false)}>
+            Abbrechen
+          </button>
+          <button type="button" onClick={() => decide(true)}>
+            {action === "open"
+              ? "Verwerfen und öffnen"
+              : "Verwerfen und schließen"}
+          </button>
+        </div>
+      </DocumentDialog>
     ),
   };
 }
 
-function DocumentDiscardDialog({
-  open,
-  action,
-  onDecision,
+export function DocumentDialog({
+  title,
+  description,
+  children,
+  onCancel,
   focusTarget,
   returnFocus,
 }: {
-  open: boolean;
-  action: DocumentDiscardAction;
-  onDecision: (discard: boolean) => void;
-  focusTarget: () => HTMLElement | null;
+  title: string;
+  description: ReactNode;
+  children: ReactNode;
+  onCancel: () => void;
+  focusTarget?: () => HTMLElement | null;
   returnFocus: RefObject<HTMLDivElement | null>;
 }) {
   const element = useRef<HTMLDialogElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-  const title = useId();
-  const description = useId();
+  const titleId = useId();
+  const descriptionId = useId();
   useLayoutEffect(() => {
-    if (!open) return;
     const dialog = element.current!;
-    const previous = focusTarget();
+    const previous = focusTarget?.();
     const fallback = returnFocus.current;
     dialog.showModal();
-    cancel.current?.focus({ preventScroll: true });
+    dialog
+      .querySelector<HTMLButtonElement>("button:enabled")
+      ?.focus({ preventScroll: true });
     return () => {
       if (dialog.open) dialog.close();
       // The importer releases its edit lock in the promise continuation. Wait
@@ -110,14 +130,13 @@ function DocumentDiscardDialog({
         if (target?.isConnected) target.focus({ preventScroll: true });
       });
     };
-  }, [open, focusTarget, returnFocus]);
-  if (!open) return null;
+  }, [focusTarget, returnFocus]);
   return (
     <dialog
       ref={element}
-      className="document-discard-dialog"
-      aria-labelledby={title}
-      aria-describedby={description}
+      className="document-dialog"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       aria-modal="true"
       onKeyDown={(event) => {
         // In particular Escape must not cancel an underlying text-comment
@@ -125,14 +144,18 @@ function DocumentDiscardDialog({
         event.stopPropagation();
         if (event.key === "Escape") {
           event.preventDefault();
-          onDecision(false);
+          onCancel();
         } else if (
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "s"
         ) {
           event.preventDefault();
         } else if (event.key === "Tab") {
-          const buttons = [...event.currentTarget.querySelectorAll("button")];
+          const buttons = [
+            ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+              "button:enabled",
+            ),
+          ];
           const index = buttons.indexOf(
             document.activeElement as HTMLButtonElement,
           );
@@ -146,28 +169,13 @@ function DocumentDiscardDialog({
       onPaste={(event) => event.stopPropagation()}
       onCancel={(event) => {
         event.preventDefault();
-        onDecision(false);
+        onCancel();
       }}
-      onClose={() => onDecision(false)}
+      onClose={onCancel}
     >
-      <h2 id={title}>Ungesicherte Änderungen</h2>
-      <p id={description}>
-        {action === "close"
-          ? "Ungesicherte Änderungen verwerfen und dieses Fenster schließen?"
-          : action === "close-document"
-            ? "Ungesicherte Änderungen verwerfen und dieses Dokument schließen?"
-            : "Ungesicherte Änderungen verwerfen und eine andere PDF öffnen?"}
-      </p>
-      <div className="document-discard-actions">
-        <button ref={cancel} type="button" onClick={() => onDecision(false)}>
-          Abbrechen
-        </button>
-        <button type="button" onClick={() => onDecision(true)}>
-          {action === "open"
-            ? "Verwerfen und öffnen"
-            : "Verwerfen und schließen"}
-        </button>
-      </div>
+      <h2 id={titleId}>{title}</h2>
+      <p id={descriptionId}>{description}</p>
+      {children}
     </dialog>
   );
 }

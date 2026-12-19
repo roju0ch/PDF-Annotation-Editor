@@ -1,7 +1,8 @@
 """Exercise native PDF delivery into two actual desktop Tauri windows.
 
 The optional native-window-tests build reports native/React state for synthetic
-PDFs, exercises the clipboard in both windows and resizes one on macOS. This verifier does not automate Accessibility, fake a successful
+PDFs, exercises the clipboard and DOM file drops in both windows and resizes
+one on macOS. This verifier does not automate Accessibility, fake a successful
 window, or expose a production command channel. The diagnostic executable is
 built separately from the regular installers.
 """
@@ -272,14 +273,15 @@ def run(app):
                 if "error" in outcome:
                     raise RuntimeError(outcome["error"])
                 print("::notice title=WKWebView PDF resize::" + json.dumps(outcome))
-            clipboard_report = report.with_suffix(".clipboard.json")
+            editor_report = report.with_suffix(".editor.json")
             deadline = time.monotonic() + 60
-            while not clipboard_report.exists() and time.monotonic() < deadline:
+            while not editor_report.exists() and time.monotonic() < deadline:
                 time.sleep(0.1)
-            clipboard = json.loads(clipboard_report.read_text(encoding="utf-8"))
-            if clipboard.get("passed") is not True:
-                raise RuntimeError(clipboard.get("error", "Missing clipboard probe result"))
+            editor = json.loads(editor_report.read_text(encoding="utf-8"))
+            if editor.get("passed") is not True:
+                raise RuntimeError(editor.get("error", "Missing editor probe result"))
             print("::notice title=Native annotation clipboard::Copied one note, cut a mixed group back and verified independent undo in two desktop windows.")
+            print("::notice title=Desktop PDF drop::Synthetic file drops in two native WebViews verified both insertion positions, page counts and undo.")
             if sys.platform == "win32":
                 windows_print_shortcut(pid, (first.name, second.name), wait_for)
             delivery = "LaunchServices" if mac else "single-instance argv handoff"
