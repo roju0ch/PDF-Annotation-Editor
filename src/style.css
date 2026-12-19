@@ -843,13 +843,30 @@ header .tool-button[aria-pressed="true"] {
   display: grid;
   gap: 8px;
 }
-.pdf-drop-actions .primary:enabled {
+.ocr-progress {
+  width: 100%;
+  margin-bottom: 12px;
+  accent-color: #176f65;
+}
+.ocr-preview {
+  max-height: 32dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  margin-bottom: 14px;
+  line-height: 1.5;
+  background: white;
+  border: 1px solid #bccdcc;
+  border-radius: 6px;
+  user-select: text;
+}
+.document-dialog .primary:enabled {
   background: #176f65;
   color: #fff;
   border-color: #176f65;
   font-weight: 600;
 }
-.pdf-drop-actions .primary:enabled:hover {
+.document-dialog .primary:enabled:hover {
   background: #10594f;
 }
 .pdf-drop-actions .cancel {

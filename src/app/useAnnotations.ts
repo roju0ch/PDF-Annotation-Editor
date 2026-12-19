@@ -81,10 +81,12 @@ export function resizedImageRect(d: Draft) {
 }
 const empty: EditorState = {
   revision: 0,
+  textRevision: 0,
   dirty: false,
   canUndo: false,
   canRedo: false,
   canPrint: false,
+  ocrReadOnly: null,
   readOnly: null,
 };
 export type AnnotationContext = {

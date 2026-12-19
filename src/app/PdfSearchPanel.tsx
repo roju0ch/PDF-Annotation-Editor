@@ -17,6 +17,7 @@ export type SearchMark = { page: number; quads: Quad[] };
 export function PdfSearchPanel({
   client,
   pages,
+  textRevision,
   field,
   onMark,
   onClose,
@@ -24,6 +25,7 @@ export function PdfSearchPanel({
 }: {
   client: RefObject<PdfClient | null>;
   pages: PageInfo[];
+  textRevision: number;
   field: RefObject<HTMLInputElement | null>;
   onMark: (mark: SearchMark | null) => void;
   onClose: () => void;
@@ -113,7 +115,7 @@ export function PdfSearchPanel({
       clearTimeout(timer);
       loadMore.current = () => {};
     };
-  }, [client, needle, pages]);
+  }, [client, needle, pages, textRevision]);
 
   useLayoutEffect(() => {
     showMark(null);

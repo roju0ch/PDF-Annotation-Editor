@@ -151,18 +151,16 @@ export function DocumentDialog({
         ) {
           event.preventDefault();
         } else if (event.key === "Tab") {
-          const buttons = [
-            ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-              "button:enabled",
+          const controls = [
+            ...event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:enabled, [tabindex="0"]',
             ),
           ];
-          const index = buttons.indexOf(
-            document.activeElement as HTMLButtonElement,
-          );
+          const index = controls.indexOf(document.activeElement as HTMLElement);
           event.preventDefault();
-          buttons[
-            (index + (event.shiftKey ? -1 : 1) + buttons.length) %
-              buttons.length
+          controls[
+            (index + (event.shiftKey ? -1 : 1) + controls.length) %
+              controls.length
           ]?.focus();
         }
       }}

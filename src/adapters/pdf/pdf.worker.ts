@@ -8,11 +8,13 @@ let doc: mupdf.PDFDocument | undefined;
 let pages: PageInfo[] = [];
 let editor: AnnotationEditor | undefined;
 let rasterizer: TileRasterizer | undefined;
+let textRevision = 0;
 self.onmessage = ({ data: r }: MessageEvent<Request>) => {
   try {
     if (r.type === "open") {
       rasterizer?.clear();
       rasterizer = undefined;
+      textRevision = 0;
       doc?.destroy();
       doc = undefined;
       editor = undefined;
@@ -40,6 +42,14 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
         pages,
         editor: editor!.state(),
       } satisfies Reply);
+    } else if (r.type === "ocr-image") {
+      const info = pages[r.page];
+      if (!editor || info?.id !== r.pageId || info.rotation !== r.rotation)
+        throw new Error("Die PDF-Seite hat sich geändert.");
+      const ocrImage = editor.ocrImage(r.page);
+      self.postMessage({ id: r.id, ocrImage } satisfies Reply, {
+        transfer: [ocrImage.pixels.buffer],
+      });
     } else if (
       r.type === "select-text" ||
       r.type === "search-text" ||
@@ -120,10 +130,10 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
       const changed =
         before.length !== after.length ||
         after.some((id, i) => id !== before[i]);
-      if (changed) {
-        rasterizer?.clear();
-        pages = pageInfos(doc!);
-      }
+      const state = editor.state();
+      if (changed || state.textRevision !== textRevision) rasterizer?.clear();
+      textRevision = state.textRevision;
+      if (changed) pages = pageInfos(doc!);
       self.postMessage({
         ...(changed
           ? {
@@ -134,7 +144,7 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
           : {}),
         id: r.id,
         selected,
-        editor: editor.state(),
+        editor: state,
       } satisfies Reply);
     } else if (r.type === "export" || r.type === "print-copy") {
       if (!editor) throw new Error("Keine PDF geöffnet.");

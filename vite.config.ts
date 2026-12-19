@@ -5,5 +5,9 @@ export default defineConfig({
   base: "./",
   build: { target: "esnext" },
   worker: { format: "es" },
-  optimizeDeps: { exclude: ["mupdf"] },
+  optimizeDeps: {
+    exclude: ["mupdf"],
+    // Avoid reloading an open document when Vite first encounters the OCR worker.
+    include: ["tesseract.js-core/tesseract-core-lstm.js"],
+  },
 });

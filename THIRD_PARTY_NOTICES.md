@@ -2,6 +2,8 @@
 
 The following notices cover the native save-dialog, process-lock, and single-instance dependencies used by the application. Other project and dependency licenses continue to apply.
 
+The [OCR notices](public/ocr-licenses.txt) cover tesseract.js-core, its bundled libraries and the German language data. Browser builds include `ocr-licenses.txt` at the application root. Native packages also include a copy under `licenses/`.
+
 ## rfd 0.17.2
 
 Source: https://github.com/PolyMeilex/rfd

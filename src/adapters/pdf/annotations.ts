@@ -14,6 +14,7 @@ import {
   planPageReferences,
 } from "./pages";
 import { imageInfo } from "../../core/annotations/image";
+import { addOcrLayer, ocrRestriction, renderScan } from "./ocr";
 import * as mupdf from "mupdf";
 import { inverse, transform, type Point } from "../../core/viewport";
 import { eraseInk } from "../../core/annotations/erase";
@@ -236,15 +237,32 @@ export class AnnotationEditor {
   }
   state(): EditorState {
     const j = this.doc.getJournal();
+    // An annotation edit leaves page text intact. Undo, redo and branching
+    // select the last active OCR command from the same journal as export.
+    const lastOcr = j.position
+      ? j.steps.lastIndexOf("ocr", j.position - 1)
+      : -1;
     return {
       revision: this.history[j.position] ?? 0,
+      textRevision: this.history[lastOcr + 1] ?? 0,
       dirty: (this.history[j.position] ?? 0) !== this.saved,
       canUndo: this.doc.canUndo(),
       canRedo: this.doc.canRedo(),
       canPrint: this.doc.hasPermission("print"),
+      ocrReadOnly: ocrRestriction(this.doc, this.readOnly),
       readOnly: this.readOnly,
       ...pageEditingRestrictions(this.doc, this.readOnly),
     };
+  }
+  ocrImage(index: number) {
+    const reason = ocrRestriction(this.doc, this.readOnly);
+    if (reason) throw new Error(reason);
+    const page = this.doc.loadPage(index);
+    try {
+      return renderScan(page);
+    } finally {
+      page.destroy();
+    }
   }
   list(index: number): Annotation[] {
     const p = this.doc.loadPage(index);
@@ -428,7 +446,12 @@ export class AnnotationEditor {
       const hadRedo = this.doc.canRedo();
       this.doc.beginOperation(c.action);
       try {
-        if (c.action === "create-image") {
+        if (c.action === "ocr") {
+          const reason = ocrRestriction(this.doc, this.readOnly);
+          if (reason) throw new Error(reason);
+          addOcrLayer(this.doc, p, c.words);
+          id = null;
+        } else if (c.action === "create-image") {
           const size = imageInfo(c.bytes);
           checkRect(c.rect);
           if (c.contents.length > 10000) throw new Error("Text ist zu lang.");
