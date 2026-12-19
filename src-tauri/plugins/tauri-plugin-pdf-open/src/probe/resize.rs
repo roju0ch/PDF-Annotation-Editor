@@ -100,7 +100,7 @@ pub(super) fn start<R: Runtime>(
             if std::fs::write(&temporary, result.to_string()).is_ok() {
                 let _ = std::fs::rename(temporary, report.with_extension("resize.json"));
             }
-            super::clipboard::start(first, second, report);
+            super::editor::start(first, second, report);
         });
     });
 }

@@ -4,7 +4,7 @@
 //! explicitly opts in through an absolute report-file environment variable and
 //! opens synthetic documents only; there is no JavaScript filesystem command.
 
-mod clipboard;
+mod editor;
 #[cfg(target_os = "macos")]
 mod resize;
 
@@ -105,7 +105,7 @@ pub fn record<R: Runtime>(
             })
     {
         #[cfg(not(target_os = "macos"))]
-        use clipboard::start;
+        use editor::start;
         #[cfg(target_os = "macos")]
         use resize::start;
         start(
