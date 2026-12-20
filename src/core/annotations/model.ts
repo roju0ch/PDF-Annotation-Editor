@@ -92,6 +92,7 @@ export type EditorState = {
   canPrint: boolean;
   ocrReadOnly: string | null;
   readOnly: string | null;
+  partiallyTagged?: boolean;
   insertReadOnly?: string | null;
   pageReadOnly?: string | null;
 };

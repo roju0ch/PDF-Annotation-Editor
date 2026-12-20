@@ -9,7 +9,6 @@ import {
   pageLabels,
   setLabels,
   prepareImport,
-  importPages,
   reorderPages,
   planPageReferences,
 } from "./pages";
@@ -827,6 +826,7 @@ export class AnnotationEditor {
     if (reason) throw new Error(reason);
     const count = this.doc.countPages();
     let source: mupdf.PDFDocument | undefined;
+    let insert: ReturnType<typeof prepareImport> | undefined;
     let targets: ReturnType<typeof planPageReferences> = [];
     const removed = new Set<number>(
       c.action === "delete-pages" ? c.indices : [],
@@ -891,7 +891,7 @@ export class AnnotationEditor {
         if (protectedSource) throw new Error(protectedSource);
         if (count + source.countPages() > 2000)
           throw new Error("Zusammen sind maximal 2000 Seiten erlaubt.");
-        prepareImport(this.doc, source);
+        insert = prepareImport(this.doc, source, c.at, c.name.slice(0, 255));
       }
       const before = this.doc.getJournal().position;
       const hadRedo = this.doc.canRedo();
@@ -922,7 +922,7 @@ export class AnnotationEditor {
           // Override inherited rotation on this page only. Native annotations,
           // content streams, CropBox and appearance flags remain untouched.
           page.put("Rotate", (((rotation + c.degrees) % 360) + 360) % 360);
-        } else ids = importPages(this.doc, source!, c.at, c.name.slice(0, 255));
+        } else ids = insert!();
         this.doc.endOperation();
         this.record(c, before, ids ? [...ids] : []);
         return ids;

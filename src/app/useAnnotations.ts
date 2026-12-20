@@ -437,8 +437,8 @@ export function useAnnotations(
       });
       if (result)
         setNotice(
-          result.editor?.pageReadOnly
-            ? "PDF hinzugefügt. Nur ein Teil der Seiten hat Tags für Screenreader."
+          result.editor?.partiallyTagged
+            ? "PDF hinzugefügt. Die Tags für Screenreader sind möglicherweise unvollständig."
             : "PDF hinzugefügt. Rückgängig entfernt alle eingefügten Seiten gemeinsam.",
         );
       return !!result;

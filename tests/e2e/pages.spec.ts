@@ -32,6 +32,8 @@ async function fixture(path: string, labels: string[], form = false) {
 }
 test.beforeAll(async () => {
   await writeFile("artifacts/tagged.pdf", taggedPdf());
+  await writeFile("artifacts/Layer-A.pdf", taggedPdf("A", "ON"));
+  await writeFile("artifacts/Layer-B.pdf", taggedPdf("B", "OFF"));
   await fixture("artifacts/Plan A.pdf", ["A1", "A2", "A3"]);
   await fixture("artifacts/Plan B.pdf", ["B1", "B2"]);
   await fixture("artifacts/pages-main.pdf", ["A", "B", "C"]);
@@ -184,6 +186,52 @@ for (const append of [true, false]) {
   });
 }
 
+test("PDF drop between two tagged pages preserves both trees and same-named layers", async ({
+  page,
+  browserName,
+}) => {
+  await open(page, "artifacts/Layer-A.pdf");
+  const color = async (index: number) => {
+    await expect(
+      page.getByLabel(`PDF-Seite ${index + 1}`, { exact: true }),
+    ).toHaveAttribute("data-rendered", "true");
+    return (
+      await compositedRaster(page, index, {
+        points: [{ x: 0.5, y: 0.75 }],
+        space: "fraction",
+      })
+    ).colors[0];
+  };
+  expect(await color(0)).toEqual([255, 0, 0, 255]);
+  await drop(page, "artifacts/Layer-B.pdf");
+  await dropDialog(page).getByText("Nach der aktuellen Seite einfügen").click();
+  await expect(page.locator(".view-toggle")).toContainText("2/4");
+  await expect(page.locator("footer .edit-status")).not.toContainText(
+    "unvollständig",
+  );
+  expect(await color(1)).toEqual([255, 255, 255, 255]);
+  await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
+  await expect(page.locator(".sheet")).toHaveCount(2);
+  await page.getByRole("button", { name: "Wiederholen", exact: true }).click();
+  await expect(page.locator(".sheet")).toHaveCount(4);
+  const file = `artifacts/merged-layers-${browserName}.pdf`;
+  const saved = await download(page, file);
+  expect(saved.map((p) => p.text)).toEqual(["A1", "B1", "B2", "A2"]);
+  const result = new m.PDFDocument(new Uint8Array(await readFile(file)));
+  try {
+    expect(result.countLayers()).toBe(2);
+    expect(
+      result.getTrailer().get("Root", "MarkInfo", "Marked").asBoolean(),
+    ).toBe(true);
+    expect(
+      result.getTrailer().get("Root", "StructTreeRoot", "ParentTree", "Nums")
+        .length,
+    ).toBe(12);
+  } finally {
+    result.destroy();
+  }
+});
+
 test("PDF drop after page 5 preserves a tagged source and lets the user append untagged pages", async ({
   page,
   browserName,
@@ -203,11 +251,11 @@ test("PDF drop after page 5 preserves a tagged source and lets the user append u
   await expect(page.locator(".sheet")).toHaveCount(52);
   await drop(page, "artifacts/tagged.pdf");
   await dropDialog(page).getByText("Am Ende anhängen").click();
-  await expect(page.getByRole("alert")).toContainText("Beide PDFs");
+  await expect(page.locator(".view-toggle")).toContainText("53/54");
   await overview(page);
   await expect(page.getByText("Ausgewählte Seiten löschen")).toBeDisabled();
   await add(page, "artifacts/pages-add.pdf");
-  await expect(page.locator(".view-toggle")).toContainText("53/54");
+  await expect(page.locator(".view-toggle")).toContainText("55/56");
   await expect(page.getByRole("alert")).not.toBeVisible();
   const saved = await download(
     page,
@@ -219,7 +267,7 @@ test("PDF drop after page 5 preserves a tagged source and lets the user append u
     "B2",
     "Page 6",
   ]);
-  expect(saved.slice(-2).map((p) => p.text)).toEqual(["D", "E"]);
+  expect(saved.slice(-4).map((p) => p.text)).toEqual(["B1", "B2", "D", "E"]);
 });
 
 test("PDF drop cancellation and rejected imports preserve the document and its redo history", async ({

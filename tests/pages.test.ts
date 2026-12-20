@@ -258,7 +258,13 @@ it("protects an existing structure from collisions without losing redo", () => {
     editor.apply({ action: "undo" });
     const before = editor.state();
     expect(before.canRedo).toBe(true);
-    expect(() => insert(taggedPdf())).toThrow("Beide PDFs");
+    const conflict = new m.PDFDocument(taggedPdf());
+    try {
+      conflict.findPage(0).put("StructParents", 900);
+      expect(() => insert(bytes(conflict))).toThrow("Tag-Verweise");
+    } finally {
+      conflict.destroy();
+    }
     const plain = new m.PDFDocument(input());
     try {
       plain.findPage(0).get("Annots", 0).put("StructParent", 2);

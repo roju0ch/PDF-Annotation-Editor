@@ -33,13 +33,44 @@ export class TileRasterizer {
   private text?: { id: number; page: PageText };
   private searchTexts = new Map<number, string>();
   private cachedSearchChars = 0;
+  private layerView?: mupdf.PDFDocument;
   constructor(private doc: mupdf.PDFDocument) {}
+
+  // MuPDF 1.28 caches the layer table on first use. Editing /OCProperties
+  // does not invalidate it. A fresh, read-only view resolves the merged
+  // groups without saving or replacing the document that owns the journal.
+  loadDisplayPage(page: number) {
+    const root = this.doc.getTrailer().get("Root");
+    const layers = root.get("OCProperties", "OCGs").length;
+    if (!layers || this.doc.countLayers() === layers)
+      return this.doc.loadPage(page);
+    if (!this.layerView) {
+      const view = new mupdf.PDFDocument();
+      const map = view.newGraftMap();
+      try {
+        const catalog = view.getTrailer().get("Root");
+        for (const key of ["OCProperties", "Pages", "OutputIntents"]) {
+          const value = root.get(key);
+          if (!value.isNull()) catalog.put(key, map.graftObject(value));
+        }
+        this.layerView = view;
+      } catch (error) {
+        view.destroy();
+        throw error;
+      } finally {
+        map.destroy();
+      }
+    }
+    return this.layerView.loadPage(page);
+  }
 
   /** Native annotation changes must never evict the page-content display list. */
   invalidateAnnotations() {
     this.preview?.field.destroy();
     this.preview = undefined;
     this.drop(this.lists);
+    this.layerView?.destroy();
+    this.layerView = undefined;
     this.bounds.clear();
   }
 
@@ -193,7 +224,7 @@ export class TileRasterizer {
     let list = lists.get(page);
     if (list) lists.delete(page);
     else {
-      const loaded = this.doc.loadPage(page);
+      const loaded = this.loadDisplayPage(page);
       try {
         list = loaded.toDisplayList(!contentsOnly);
       } finally {
@@ -314,7 +345,7 @@ export class TileRasterizer {
     );
     try {
       pix.getPixels().set(background);
-      const p = this.doc.loadPage(page);
+      const p = this.loadDisplayPage(page);
       try {
         const device = new mupdf.DrawDevice(mupdf.Matrix.identity, pix);
         try {

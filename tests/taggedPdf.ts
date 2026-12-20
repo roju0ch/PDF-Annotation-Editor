@@ -2,11 +2,20 @@ import * as m from "mupdf";
 
 // Two marked content sequences and a link with an object reference. All
 // three share the same parent number tree, just as in a browser export.
-export function taggedPdf() {
+export function taggedPdf(label = "B", layer?: "ON" | "OFF") {
   const doc = new m.PDFDocument();
   try {
     const font = doc.addSimpleFont(new m.Font("Helvetica"));
     const root = doc.getTrailer().get("Root");
+    const group = doc.addObject({ Type: "OCG", Name: doc.newString("Masse") });
+    if (layer)
+      root.put("OCProperties", {
+        OCGs: [group],
+        D: { BaseState: layer, Order: [group], Locked: [group] },
+        Configs: [
+          { Name: doc.newString("Alle aus"), BaseState: "OFF", Order: [group] },
+        ],
+      });
     const tree = doc.addObject({ Type: "StructTreeRoot" });
     root.put("StructTreeRoot", tree);
     root.put("MarkInfo", { Marked: true, UserProperties: true });
@@ -21,8 +30,8 @@ export function taggedPdf() {
       const page = doc.addPage(
         [0, 0, 300, 400],
         0,
-        { Font: { F: font } },
-        `/P <</MCID 0>> BDC BT /F 20 Tf 30 300 Td (B${i + 1}) Tj ET EMC`,
+        { Font: { F: font }, ...(layer ? { Properties: { L: group } } : {}) },
+        `/P <</MCID 0>> BDC BT /F 20 Tf 30 300 Td (${label}${i + 1}) Tj ET EMC ${layer ? "/OC /L BDC 1 0 0 rg 50 50 200 100 re f EMC" : ""}`,
       );
       doc.insertPage(-1, page);
       page.put("StructParents", i);
