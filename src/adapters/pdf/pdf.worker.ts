@@ -233,7 +233,7 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
         );
         return;
       }
-      const p = doc.loadPage(r.page);
+      const p = rasterizer!.loadDisplayPage(r.page);
       try {
         const pix = p.toPixmap(
           [

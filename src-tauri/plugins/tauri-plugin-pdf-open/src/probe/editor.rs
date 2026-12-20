@@ -79,11 +79,10 @@ fn check_clipboard<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<
 
 // Exercise the installed engine's File/DataTransfer implementation in each
 // actual editor WebView. The OS drag source itself remains a manual check.
-fn check_drop<R: Runtime>(
+fn insert_drop<R: Runtime>(
     window: &WebviewWindow<R>,
     action: &str,
     focused: &str,
-    original_count: usize,
 ) -> Result<()> {
     window.eval(include_str!("drop.js"))?;
     wait(
@@ -96,7 +95,10 @@ fn check_drop<R: Runtime>(
     wait(
         window,
         &format!("document.querySelector('.view-toggle span').textContent === '{focused}' && status.includes('PDF hinzugefügt')"),
-    )?;
+    )
+}
+
+fn undo_drop<R: Runtime>(window: &WebviewWindow<R>, original_count: usize) -> Result<()> {
     shortcut(window, 'z')?;
     wait(
         window,
@@ -111,9 +113,15 @@ fn check_editor<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<R>)
         first,
         "document.querySelector('.view-toggle span').textContent === '2/3'",
     )?;
-    check_drop(first, "Nach der aktuellen Seite einfügen", "3/5", 3)?;
-    check_drop(first, "Am Ende anhängen", "4/5", 3)?;
-    check_drop(second, "Am Ende anhängen", "2/3", 1)?;
+    insert_drop(first, "Nach der aktuellen Seite einfügen", "3/5")?;
+    // Both imports have identical tag keys and an OCG with the same name.
+    insert_drop(first, "Nach der aktuellen Seite einfügen", "4/7")?;
+    undo_drop(first, 5)?;
+    undo_drop(first, 3)?;
+    insert_drop(first, "Am Ende anhängen", "4/5")?;
+    undo_drop(first, 3)?;
+    insert_drop(second, "Am Ende anhängen", "2/3")?;
+    undo_drop(second, 1)?;
     wait(second, "count === 2")
 }
 
