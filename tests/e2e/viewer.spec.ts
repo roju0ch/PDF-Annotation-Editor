@@ -29,11 +29,14 @@ test("Build-ID matches the package before and after opening a PDF", async ({
   await expect(field).toHaveValue(buildId);
   await expect(field).not.toBeEditable();
   await field.click();
-  expect(
-    await field.evaluate((el: HTMLInputElement) =>
-      el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
-    ),
-  ).toBe(buildId);
+  await expect(field).toBeFocused();
+  await expect
+    .poll(() =>
+      field.evaluate((el: HTMLInputElement) =>
+        el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
+      ),
+    )
+    .toBe(buildId);
   await page.setViewportSize({ width: 360, height: 640 });
   await expect(field).toHaveValue(buildId);
   expect(
