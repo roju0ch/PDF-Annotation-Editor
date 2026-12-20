@@ -4,7 +4,7 @@ Die erste Android-Test-APK ließ die obere Werkzeugleiste unter die Statusleiste
 
 ## Am Gerät prüfen
 
-Die neue APK aus dem zugehörigen PR-Lauf herunterladen: **Actions → Test release pipeline → Artifacts → installer-android-arm64-test**. ZIP entpacken und APK installieren. Temporär signierte Builds heißen jetzt **PDF Viewer Test** und verwenden die separate Kennung `io.github.roju0ch.pdfannotationeditor.test`. Die bisherige Haupt-App kann installiert bleiben. Bei weiteren Testläufen wechselt der Testschlüssel; vor einer nötigen Deinstallation ausschließlich der Test-App deren wichtige PDFs sichern. Die Test-App übernimmt keine ungesicherten Inhalte aus der Haupt-App. Für dauerhaft aktualisierbare APKs einen eigenen Signierungsschlüssel gemäß [Release-Anleitung](RELEASES.md) einrichten.
+Die neue APK aus dem zugehörigen PR-Lauf herunterladen: **Actions → Test release pipeline → Artifacts → installer-…-android-arm64-test**. ZIP entpacken und APK installieren. Temporär signierte Builds heißen jetzt **PDF Viewer Test** und verwenden die separate Kennung `io.github.roju0ch.pdfannotationeditor.test`. Die bisherige Haupt-App kann installiert bleiben. Bei weiteren Testläufen wechselt der Testschlüssel; vor einer nötigen Deinstallation ausschließlich der Test-App deren wichtige PDFs sichern. Die Test-App übernimmt keine ungesicherten Inhalte aus der Haupt-App. Für dauerhaft aktualisierbare APKs einen eigenen Signierungsschlüssel gemäß [Release-Anleitung](RELEASES.md) einrichten.
 
 ## Speichern unter
 

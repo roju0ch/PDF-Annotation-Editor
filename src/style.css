@@ -378,6 +378,31 @@ footer .edit-status {
 .compact-menu a {
   color: #39766e;
 }
+.build-info {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #476369;
+  overflow-wrap: anywhere;
+}
+.empty .build-info {
+  margin: 16px 12px 0;
+}
+.compact-menu .build-info {
+  border-top: 1px solid #d7e1df;
+  padding-top: 8px;
+}
+.build-info input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  border: 1px solid #cbdad9;
+  border-radius: 4px;
+  padding: 6px;
+  font: 12px monospace;
+  color: #145f57;
+  background: #f0f6f5;
+  cursor: text;
+}
 .export {
   background: #176f65;
   color: white;

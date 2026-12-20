@@ -10,6 +10,7 @@ import { useAnnotationRaster } from "./app/useAnnotationRaster";
 import type { SurfaceMap } from "./app/rasterSurfaces";
 import { usePdfRaster } from "./app/usePdfRaster";
 import { RASTER_SETTLE_MS, visibleTilePlan } from "./core/render/tiles";
+import { BuildInfo } from "./app/BuildInfo";
 import { PdfWorld } from "./app/PdfWorld";
 import { isTauri } from "@tauri-apps/api/core";
 import { PageOrganizer } from "./app/PageOrganizer";
@@ -1618,6 +1619,7 @@ export default function App() {
           zoomt. Mitteltaste oder Leertaste + Ziehen verschiebt die Ansicht. Auf
           dem Touchscreen mit zwei Fingern zoomen und verschieben.
         </p>
+        <BuildInfo selectable />
         <a
           href="https://github.com/roju0ch/PDF-Annotation-Editor"
           target="_blank"
@@ -1699,6 +1701,7 @@ export default function App() {
                 <br />
                 Lokale Darstellung · keine Anmeldung · kein Upload
               </p>
+              <BuildInfo />
             </div>
           )}
           {ready && (

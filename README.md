@@ -20,6 +20,8 @@ Ein lokaler PDF-Viewer und Annotationsprototyp mit React, TypeScript und MuPDF.j
 
 <!-- release-downloads:end -->
 
+**Welche Version läuft gerade?** Neue Builds zeigen die Version und die **Build-ID** auf dem Startbildschirm. Bei geöffneter PDF auf die Seiten- und Zoomanzeige klicken und unter **Ansicht und Navigation** die Build-ID auswählen. Bei Testpaketen aus GitHub Actions steht dieselbe ID im ZIP- und Installernamen. Ältere Versionen wie 0.1.1 haben diese Anzeige noch nicht. [So prüfen Sie die Installation](docs/RELEASES.md#build-id-prüfen).
+
 **Installation auf macOS (Intel und Apple Silicon)**
 
 Beide DMGs werden kostenlos verteilt. Die reguläre Developer-ID-Signierung und Notarisierung setzen in der Regel eine kostenpflichtige Apple-Developer-Mitgliedschaft voraus, auf die dieses Projekt verzichtet.

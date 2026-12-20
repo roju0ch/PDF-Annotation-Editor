@@ -17,13 +17,23 @@ Freigegebene Installer stehen ohne GitHub-Konto in der [Downloadtabelle mit macO
 | iOS ARM64 Simulator | `.app` im ZIP | Nur für den iOS-Simulator auf einem Mac; kein auf iPhone/iPad installierbares IPA. Native PDF-Registrierung und App-Start werden in CI geprüft.                             |
 | iPadOS ARM64         | `.ipa`       | Ad-Hoc-Installation auf registrierten iPads ab iPadOS 17. Signiertes Artefakt über den manuellen Workflow in einem privaten Repository. |
 
-Nach einem PR-Build: **Actions → Test release pipeline → Lauf → Artifacts → installer-…**. Das heruntergeladene ZIP entpacken und den enthaltenen Installer verwenden. Die Plattform-Manifeste enthalten Version, Commit, Dateigröße, SHA-256 und Signierungsmodus. Artefakte bleiben 14 Tage erhalten. Die aktuellen tatsächlichen Build-Ergebnisse und Einschränkungen stehen im PR; ein vorgesehener Pakettyp allein ist kein Nachweis eines erfolgreichen Builds.
+Nach einem PR-Build: **Actions → Test release pipeline → Lauf → Artifacts → installer-…**. Das heruntergeladene ZIP entpacken und den enthaltenen Installer verwenden. Die Plattform-Manifeste enthalten Version, Build-ID, Commit, Dateigröße, SHA-256 und Signierungsmodus. Artefakte bleiben 14 Tage erhalten. Die aktuellen tatsächlichen Build-Ergebnisse und Einschränkungen stehen im PR; ein vorgesehener Pakettyp allein ist kein Nachweis eines erfolgreichen Builds.
 
 **Mehrere Desktop-Fenster:** Der Desktop-Workflow prüft zwei synthetische PDFs in sichtbaren Fenstern desselben Prozesses. macOS nutzt Launch Services. Windows und Linux prüfen die native Argumentweiterleitung, Linux in einer eigenen D-Bus- und Xvfb-Sitzung. `native-window-tests` wird für die separate Diagnose-App aktiviert. Die herunterladbaren Installer werden vorher regulär gebaut. Signierte Windows- und macOS-Probeläufe überspringen die Diagnose-App. [Bedienung und ergänzende Geräteprüfung](MULTIPLE_WINDOWS.md).
 
 Nach dem Merge kann **Actions → Test release pipeline → Run workflow** alle Pakete erneut erzeugen, ohne etwas zu veröffentlichen. `signed` bleibt zunächst ausgeschaltet. Die eigenständigen Workflows für Desktop und Android sind ebenfalls manuell ausführbar. Der Projektinhaber braucht weder Node noch Rust, Xcode oder Android Studio.
 
 **Dateizuordnung:** Die Pakete deklarieren `.pdf` und `application/pdf`. Windows-NSIS registriert **Öffnen mit** und **Standard-Apps**, ohne die vorhandene Auswahl zu überschreiben. DEB installiert eine Desktop-Datei mit Dateinamenübergabe; die AppImage benötigt zusätzlich eine ausdrückliche Desktop-Integration. macOS/iOS enthalten `CFBundleDocumentTypes`; Android enthält den von Tauri generierten `ACTION_VIEW`-Filter. CI prüft die tatsächlichen Paketinhalte und führt unter Windows sowie Linux zusätzlich Installations-/Deinstallationsprüfungen mit einer vorhandenen PDF-Standardzuordnung aus. Das ersetzt keinen echten Dateiöffnungs-/Gerätetest. [Standardprogramm auf jedem System auswählen](FILE_ASSOCIATIONS.md).
+
+## Build-ID prüfen
+
+1. Bei einem Testpaket aus GitHub Actions die Kennung im Dateinamen ablesen. Zum Beispiel gehört zu `installer-12345678901.2-macos-apple-silicon.zip` die DMG mit der Build-ID `12345678901.2-macos-apple-silicon`.
+2. Vor dem Ersetzen die laufende App beenden (am Mac mit **⌘Q**). Die installierte App aus **Programme** starten. Die Build-ID auf dem Startbildschirm muss mit der Kennung des Pakets übereinstimmen.
+3. Ist schon eine PDF geöffnet, oben auf die Seiten- und Zoomanzeige klicken. Unter **Ansicht und Navigation** das Feld **Build-ID** anklicken und mit **⌘C** oder **Strg+C** kopieren. Bei Fehlermeldungen genügt diese Kennung zur Zuordnung des Builds.
+
+Die erste Zahl ist die GitHub-Actions-Lauf-ID, die zweite der Ausführungsversuch. Der letzte Teil bezeichnet die Zielplattform. Die Kennung wird beim Bauen in die App eingebettet und bleibt offline, nach Neustarts und bei erneuter Installation desselben Pakets gleich. Lokale Builds bekommen bei jedem Build eine zufällige Kennung mit `local-`. Die ID enthält keine Geräte- oder Dokumentdaten.
+
+Bei öffentlichen Vorabversionen bleiben die Downloadnamen pro Version fest. Die Build-IDs stehen in den neuen Release-Hinweisen und als `buildId` in der jeweiligen Plattform-JSON neben Commit und Prüfsummen. Linux-AppImage und DEB enthalten denselben Build. Zur Prüfung einer einzelnen Datei dient weiterhin ihr SHA-256-Wert.
 
 ## Freigegebenes Tag und Veröffentlichung
 
@@ -94,7 +104,7 @@ Für dauerhaft aktualisierbare APKs einmal einen eigenen Schlüssel erzeugen (z.
 
 **iPadOS builds and native PDF tests** baut mit dem fixierten Tauri-CLI für ARM64-Simulator und ARM64-Gerät. Es führt Swift-Dateitests aus, prüft die erzeugten Bundles auf Plattform, Mindestversion, iPad-Gerätefamilie, Ausrichtungen und PDF-Zuordnung und installiert die Simulator-App auf einem iPad-Simulator. Das Simulator-ZIP verbleibt unter `ios-simulator-app-and-test-evidence`.
 
-Für ein installierbares Ad-Hoc-IPA den Workflow in einem privaten Repository mit aktiviertem `sign_device` ausführen. Die geschützte GitHub-Umgebung `ios-device-signing` stellt `IOS_APPLE_TEAM_ID`, `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD` und `IOS_MOBILE_PROVISION` bereit. CI prüft die Signatur und das Profil und stellt das Paket als `ipados-arm64-ad-hoc` bereit. Der öffentliche Test-Release veröffentlicht keine iPad-Geräteinstallationsdatei. [Apple-Konfiguration, Installation und TestFlight](IPADOS.md#auf-einem-ipad-installieren).
+Für ein installierbares Ad-Hoc-IPA den Workflow in einem privaten Repository mit aktiviertem `sign_device` ausführen. Die geschützte GitHub-Umgebung `ios-device-signing` stellt `IOS_APPLE_TEAM_ID`, `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD` und `IOS_MOBILE_PROVISION` bereit. CI prüft die Signatur und das Profil und stellt das Paket als `ipados-arm64-ad-hoc-…` bereit. Der öffentliche Test-Release veröffentlicht keine iPad-Geräteinstallationsdatei. [Apple-Konfiguration, Installation und TestFlight](IPADOS.md#auf-einem-ipad-installieren).
 
 ### Signierung vor einer Tag-Freigabe prüfen
 

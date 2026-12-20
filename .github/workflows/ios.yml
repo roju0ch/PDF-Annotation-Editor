@@ -22,6 +22,8 @@ permissions:
   contents: read
 jobs:
   build:
+    env:
+      PDF_BUILD_TARGET: ios-${{ matrix.target }}
     name: iOS ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -85,8 +87,8 @@ jobs:
           if len(apps) != 1:
               raise SystemExit(f'Expected one exported simulator app, found {len(apps)}')
           subprocess.run(['python3', 'scripts/release/verify-ipados.py', 'simulator', str(apps[0])], check=True)
-          version = json.loads(pathlib.Path('package.json').read_text())['version']
-          archive = pathlib.Path(f'PDF-Annotation-Editor_{version}_ios-simulator.zip')
+          info = json.loads(pathlib.Path('dist/build-info.json').read_text())
+          archive = pathlib.Path(f'PDF-Annotation-Editor_{info["version"]}_{info["buildId"]}_ios-simulator.zip')
           subprocess.run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', str(apps[0]), str(archive)], check=True)
           print(f'::notice title=iOS simulator package::{archive.name} | {archive.stat().st_size} bytes | SHA256 {hashlib.sha256(archive.read_bytes()).hexdigest()}')
           PY
@@ -106,6 +108,8 @@ jobs:
         if: always() && steps.swift-files.outcome == 'failure'
         run: exit 1
   signed-device:
+    env:
+      PDF_BUILD_TARGET: ios-adhoc
     if: github.event_name == 'workflow_dispatch' && inputs.sign_device == true
     runs-on: macos-26
     timeout-minutes: 45
@@ -151,13 +155,15 @@ jobs:
           done
           node scripts/release/run.mjs npm run tauri -- ios build --ci --target aarch64 --export-method release-testing
       - name: Verify signed iPadOS build
+        id: collect
         run: |
           python3 scripts/release/verify-ipados.py signed src-tauri/gen/apple
+          PACKAGE_SIGNING=ad-hoc node scripts/release/collect.mjs src-tauri/gen/apple ios-adhoc ipa
           git diff --exit-code -- src-tauri/Cargo.lock
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ipados-arm64-ad-hoc
-          path: src-tauri/gen/apple/**/build/arm64/*.ipa
+          name: ipados-arm64-ad-hoc-${{ steps.collect.outputs.package }}
+          path: release-assets/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

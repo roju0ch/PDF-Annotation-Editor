@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { menu, closeMenu, tool, viewAction, viewOption } from "./menus";
 import { test, expect, type Page } from "@playwright/test";
 import { zoomWithWheel } from "./viewerInput";
@@ -12,6 +13,35 @@ const open = async (page: Page) => {
     page.locator('canvas[data-rendered="true"]').first(),
   ).toBeVisible();
 };
+test("Build-ID matches the package before and after opening a PDF", async ({
+  page,
+}) => {
+  const { version, buildId } = JSON.parse(
+    readFileSync("dist/build-info.json", "utf8"),
+  );
+  await page.goto("");
+  await expect(page.locator(".empty .build-info")).toHaveText(
+    `Version ${version} · Build-ID ${buildId}`,
+  );
+  await open(page);
+  await menu(page, "view");
+  const field = page.getByRole("textbox", { name: "Build-ID" });
+  await expect(field).toHaveValue(buildId);
+  await expect(field).not.toBeEditable();
+  await field.click();
+  expect(
+    await field.evaluate((el: HTMLInputElement) =>
+      el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
+    ),
+  ).toBe(buildId);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect(field).toHaveValue(buildId);
+  expect(
+    await page
+      .locator("#view-menu")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+});
 async function geometry(page: Page) {
   return page.getByTestId("world").evaluate((el) => {
     const m = new DOMMatrix(getComputedStyle(el).transform);
