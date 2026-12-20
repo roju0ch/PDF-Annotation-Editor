@@ -16,6 +16,7 @@ import { PageOrganizer } from "./app/PageOrganizer";
 import { AnnotationContextMenu } from "./app/AnnotationContextMenu";
 import { FreeTextDialog } from "./app/FreeTextDialog";
 import { useDocumentDiscardDialog } from "./app/DocumentDialog";
+import { useOcr } from "./app/useOcr";
 import { usePdfDrop } from "./app/usePdfDrop";
 import { useAnnotations } from "./app/useAnnotations";
 import {
@@ -286,6 +287,7 @@ export default function App() {
     setError,
     pagesChanged,
   );
+  const ocr = useOcr(stage, client, annotation, setError);
   const textMode = annotation.tool === "pdfText";
   const searchBlocked =
     !pages.length || loading || annotation.formDirty || annotation.busy;
@@ -364,6 +366,7 @@ export default function App() {
     client,
     pages,
     page,
+    annotation.state.textRevision,
     annotation.locatePagePoint,
   );
   const textInput = useRef(pdfText);
@@ -1478,6 +1481,24 @@ export default function App() {
         >
           Dokument drucken …
         </button>
+        <button
+          id="ocr-page"
+          title={
+            annotation.state.ocrReadOnly ??
+            "Deutschen Text auf der aktuellen Seite erkennen"
+          }
+          disabled={
+            searchBlocked ||
+            !!annotation.draft ||
+            !!annotation.state.ocrReadOnly
+          }
+          onClick={() => {
+            cancelTouchMomentum.current();
+            void ocr.start(page, pages[page]);
+          }}
+        >
+          Text erkennen (OCR) …
+        </button>
         {ios && ready && (
           <button
             disabled={annotation.busy}
@@ -1621,6 +1642,7 @@ export default function App() {
       <FreeTextDialog editor={annotation} returnFocus={stage} />
       {discard.dialog}
       {pdfDrop.dialog}
+      {ocr.dialog}
       <PageOrganizer
         key={generation.current}
         pages={pages}
@@ -1642,6 +1664,7 @@ export default function App() {
       <div className="workspace">
         {searchOpen && (
           <PdfSearchPanel
+            textRevision={annotation.state.textRevision}
             client={client}
             pages={pages}
             field={searchField}

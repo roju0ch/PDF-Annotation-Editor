@@ -21,9 +21,11 @@
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.4",
+    "@tesseract.js-data/deu": "1.0.0",
     "mupdf": "1.28.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tesseract.js-core": "6.1.2"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

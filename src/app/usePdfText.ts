@@ -31,6 +31,7 @@ export function usePdfText(
   client: RefObject<PdfClient | null>,
   pages: PageInfo[],
   page: number,
+  textRevision: number,
   locate: Locate,
 ) {
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -110,7 +111,7 @@ export function usePdfText(
     clear();
     if (active) request(page, { mode: "probe" });
     return invalidate;
-  }, [active, page, clear, request, invalidate]);
+  }, [active, page, textRevision, clear, request, invalidate]);
 
   const copy = useCallback(async () => {
     if (!selection || pending) return;

@@ -26,6 +26,12 @@ export type TextSelection = {
   text: string;
   quads: Quad[];
 };
+export type OcrImage = {
+  pixels: Uint8Array<ArrayBuffer>;
+  width: number;
+  height: number;
+  scale: number;
+};
 export type TextMatch = {
   start: number;
   end: number;
@@ -52,6 +58,7 @@ export type FreeTextFrame = {
 };
 export type Payload =
   | FreeTextPreviewRequest
+  | ({ type: "ocr-image" } & TextPageRequest)
   | ({ type: "select-text"; query: TextQuery } & TextPageRequest)
   | ({
       type: "search-text";
@@ -77,6 +84,7 @@ export type Payload =
   | { type: "ack-export"; revision: number };
 export type Request = { id: number } & Payload;
 export type Reply = {
+  ocrImage?: OcrImage;
   freeTextFrame?: FreeTextFrame;
   textSelection?: TextSelection;
   textMatches?: TextMatch[];

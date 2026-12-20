@@ -64,11 +64,19 @@ Im Browser öffnet sich die PDF in einem eigenen Tab. Dort über das Druckersymb
 
 **Windows** öffnet über das Menü und **Strg+P** eine lokale PDF-Druckansicht für das aktive Dokument. Ist der Druck gesperrt, öffnet sich auch über das Tastenkürzel kein Druckdialog. Sobald die PDF sichtbar ist, **das Druckersymbol in dieser Ansicht wählen**, um den Druckdialog aufzurufen oder erneut zu drucken. Der Dialog wird nicht automatisch während des Ladens ausgelöst, da die Druckbereitschaft des integrierten PDF-Betrachters noch nicht sichergestellt ist. Für maßstäbliche Pläne das passende Papierformat und **100 % / Tatsächliche Größe** im Druckdialog wählen. Die verfügbaren Papierformate und Skalierungsoptionen hängen vom Druckdienst und Gerät ab.
 
+### Text erkennen (OCR)
+
+1. Die gescannte Seite aufrecht anzeigen. Im Menü **Ansicht und Navigation** direkt unter **Dokument drucken …** auf **Text erkennen (OCR) …** klicken.
+2. Die App erkennt deutschen Text auf der aktuellen Seite lokal und offline. Die Vorschau prüfen. **Abbrechen** oder **Esc** verwirft den Vorgang auch während der Erkennung.
+3. **Text übernehmen** fügt eine unsichtbare Textschicht hinzu. Jetzt lassen sich Wörter suchen, auswählen und kopieren. **Rückgängig** entfernt die Schicht wieder. Erst beim [Speichern oder Herunterladen](docs/SAVING.md) wird sie in eine Datei geschrieben.
+
+Seiten mit vorhandenem Text werden vollständig übersprungen, auch bei einer Mischung aus Text und Scan. Kommentare und Formularfelder bleiben von der Erkennung ausgenommen. Die PDF muss Kopieren und Bearbeiten erlauben. Bei kleinen Planbeschriftungen, schrägen Scans und mehreren Spalten können Wörter fehlen oder in falscher Reihenfolge erscheinen. [Technik, Grenzen und Testbeispiel](docs/OCR.md)
+
 ### PDF durchsuchen
 
 Die **Lupe** in der Werkzeugleiste oder **Strg+F** (auf dem Mac auch **Cmd+F**) öffnet das Suchfeld. Beim Tippen erscheinen Treffer mit Seitenzahl und Textausschnitt. Ein Klick oder **↓** und **↑** springt zur Fundstelle und hebt sie im PDF hervor. **Esc** schließt die Suche.
 
-Die Suche berücksichtigt den vorhandenen Seitentext unabhängig von Groß- und Kleinschreibung. Bildscans benötigen eine bereits vorhandene Textebene. Bei vielen Fundstellen lädt **Weitere Treffer laden** die nächste Gruppe.
+Die Suche berücksichtigt den vorhandenen Seitentext unabhängig von Groß- und Kleinschreibung. Bildscans können Sie zuvor mit **Text erkennen (OCR) …** durchsuchbar machen. Bei vielen Fundstellen lädt **Weitere Treffer laden** die nächste Gruppe.
 
 ### Vorhandenen PDF-Text kopieren
 
@@ -76,7 +84,7 @@ Die Suche berücksichtigt den vorhandenen Seitentext unabhängig von Groß- und 
 2. **Text kopieren** drücken oder **Strg+C** bzw. **Cmd+C** verwenden. Die Aktion erscheint auch per Rechtsklick auf die blaue Auswahl. Anschließend lässt sich der Text in ein anderes Programm einfügen. Wenn die Zwischenablage den Zugriff verweigert, öffnet sich ein Feld zum manuellen Kopieren.
 3. Auf dem Touchscreen ein Wort etwa 0,6 Sekunden gedrückt halten. Mit den beiden blauen Griffen Anfang und Ende anpassen. Kurzes Wischen scrollt, zwei Finger verschieben und zoomen. **Escape** oder ein Klick auf freie Seitenfläche hebt die Auswahl auf.
 
-Die Textauswahl bleibt vorübergehend. PDF, Änderungsstatus und Undo-Verlauf bleiben erhalten. Sie umfasst eine Seite mit vorhandener Textschicht, auch bei bereits per OCR erkannten Scans. Bei reinen Bildseiten erscheint ein Hinweis. Kopiert wird in der von MuPDF erkannten Lesereihenfolge. Automatische Texterkennung, seitenübergreifende Auswahl und dauerhafte Hervorhebungen sind in dieser Ausbaustufe nicht enthalten. Für Kommentare und Bilder gelten die Annotationswerkzeuge und ihre Zwischenablage.
+Die Textauswahl bleibt vorübergehend. PDF, Änderungsstatus und Undo-Verlauf bleiben erhalten. Sie umfasst eine Seite mit vorhandener Textschicht, auch bei bereits per OCR erkannten Scans. Bei reinen Bildseiten erscheint ein Hinweis. Kopiert wird in der von MuPDF erkannten Lesereihenfolge. Die Auswahl bleibt auf eine Seite beschränkt. Dauerhafte Hervorhebungen sind in dieser Ausbaustufe nicht enthalten. Für Kommentare und Bilder gelten die Annotationswerkzeuge und ihre Zwischenablage.
 
 **Textkommentare:** Das **Textfeldsymbol** wählen und auf die gewünschte Position klicken oder tippen. Im leeren Dialog mehrzeiligen Text eingeben, Schriftgröße, Textfarbe und Hintergrundfarbe beziehungsweise einen transparenten Hintergrund wählen. Erst **OK** erzeugt eine native FreeText-Annotation; **Abbrechen** oder Escape verwirft den Dialog ohne PDF-Änderung. Die Box passt sich dem Inhalt an und bleibt innerhalb der Seite. Für das nächste Textfeld bleiben die Darstellungseinstellungen erhalten, der Inhalt beginnt wieder leer. Vorhandene Textfelder lassen sich über die Auswahl und die Annotationsliste bearbeiten. Bei einem ausgewählten Textfeld lässt sich jede der vier Ecken ziehen. Die gegenüberliegende Ecke dient als Anker. Der Text bricht während des Ziehens um und bestimmt die Mindesthöhe. Bewusst gelassener Platz bleibt beim Speichern und bei späteren Textänderungen erhalten. [Ablauf, native Speicherung und Grenzen](docs/TEXT_COMMENTS.md).
 
@@ -138,7 +146,7 @@ npm run build
 
 In der bereitgestellten Cloud kann `CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e` den installierten Browser verwenden. Die E2E-Konfiguration startet den gebauten Viewer unter `/PDF-Annotation-Editor/` und prüft damit auch Worker-/WASM-Pfade für GitHub Pages. Falls das Standard-npm-Cacheverzeichnis schreibgeschützt ist, `npm --cache /workspace/.npm-cache ci` verwenden. Der POC erzeugt die Testdateien; ihn vor E2E ausführen.
 
-Die installierten Pakete enthalten Frontend, PDF-Worker und MuPDF-WASM lokal; kein Entwicklungsserver und keine Verbindung zu GitHub Pages sind für die PDF-Bearbeitung nötig. Der neue Offline-Test prüft Kaltstart und nativen Export mit abgeschaltetem Netzwerk. System-WebViews und Linux-Systemabhängigkeiten bleiben Voraussetzungen. Android berücksichtigt Systemleisten nativ und liest kopierte PNG-/JPEG-Bilder über einen lokalen Clipboard-Plugin. [Android-Geräteprüfung und Grenzen](docs/ANDROID.md); Dateiauswahl und Export sind weiterhin auf echten Geräten zu prüfen.
+Die installierten Pakete enthalten Frontend, PDF-Worker, MuPDF-WASM und die OCR-Engine mit deutschen Sprachdaten lokal; kein Entwicklungsserver und keine Verbindung zu GitHub Pages sind für die PDF-Bearbeitung nötig. Der neue Offline-Test prüft Kaltstart und nativen Export mit abgeschaltetem Netzwerk. System-WebViews und Linux-Systemabhängigkeiten bleiben Voraussetzungen. Android berücksichtigt Systemleisten nativ und liest kopierte PNG-/JPEG-Bilder über einen lokalen Clipboard-Plugin. [Android-Geräteprüfung und Grenzen](docs/ANDROID.md); Dateiauswahl und Export sind weiterhin auf echten Geräten zu prüfen.
 
 Tauri 2 liegt in `src-tauri/`. Nach Installation der [offiziellen Plattformvoraussetzungen](https://v2.tauri.app/start/prerequisites/) startet `npm run tauri -- dev` die Desktop-Hülle. File-API und externe Betriebssystemübergaben verwenden dieselbe PDF-Importfunktion. Native Speicher- und Öffnungs-Plugins sind auf ausdrücklich ausgewählte PDF-Dateien begrenzt; die Oberfläche erhält keinen allgemeinen Dateisystem- oder Shell-Zugriff. Windows/macOS/iOS werden auf ihren GitHub-Runnern gebaut.
 
@@ -150,7 +158,7 @@ Große Pläne werden mit einer Ganzseitenvorschau und scharf nachgeladenen, sich
 - `src/adapters/pdf/`: MuPDF-WASM im Worker; expliziter Start-Handshake, 30-Sekunden-Zeitlimit und Freigabe nativer Objekte. PDF-JavaScript wird nicht aktiviert, Links werden nicht ausgeführt.
 - `src/App.tsx` und `src/app/usePdfRaster.ts`: sofortige CSS-Transformation beim Navigieren; nach 100 ms Ruhe werden sichtbare Detailkacheln nachgeladen. Annotationsänderungen aktualisieren ausschließlich die native Annotationsdarstellung über dem erhaltenen Hintergrund.
 - Limits: 100 MB pro Datei, 2000 Seiten, 20000 PDF-Punkte pro Seitenkante. Detailkacheln sind auf 1024 × 1024 Pixel begrenzt; Zoom erhöht ihre Auflösung. [Separate Raster- und Cachebudgets](docs/RENDERING.md) begrenzen den Parser-/WebView-Gesamtspeicher nicht vollständig.
-- Passwortgeschützte, reparaturbedürftige oder unbrauchbare PDFs zeigen eine Fehlermeldung. Dokumente mit Signaturfeldern/Zertifizierungsrechten oder Verschlüsselung werden nicht bearbeitet. Individuell gesperrte Annotationen sowie komplexe FreeText-RichText-/Callout-Objekte bleiben schreibgeschützt. Signaturvalidierung, Volltextsuche, Recovery und direktes Überschreiben sind noch nicht enthalten.
+- Passwortgeschützte, reparaturbedürftige oder unbrauchbare PDFs zeigen eine Fehlermeldung. Dokumente mit Signaturfeldern/Zertifizierungsrechten oder Verschlüsselung werden nicht bearbeitet. Individuell gesperrte Annotationen sowie komplexe FreeText-RichText-/Callout-Objekte bleiben schreibgeschützt. Signaturvalidierung, Recovery und direktes Überschreiben sind noch nicht enthalten.
 - `src/adapters/pdf/annotations.ts`: native Annotationen und MuPDF-Undo-Journal; Export durch Replay aktiver Änderungen auf Originalbytes, dann einmaliges inkrementelles Schreiben und Wiederöffnungsprüfung. Das Exportlimit beträgt 150 MB.
 - `src/core/annotations/`: Koordinatenmodell in unrotierten PDF-Punkten und geometrische Kreis-/Segment-Schnittberechnung. `src/app/`: Editorzustand, Werkzeugleiste, Eigenschaften und temporäre Auswahl-/Zeichenanzeige. Gespeicherte Annotationen werden genau einmal durch MuPDF gerendert.
 
@@ -159,3 +167,5 @@ Große Pläne werden mit einer Ganzseitenvorschau und scharf nachgeladenen, sich
 ## Lizenz
 
 Projekt: AGPL-3.0 (siehe [LICENSE](LICENSE)). MuPDF.js **1.28.6** wird laut npm-Paket als **AGPL-3.0-or-later** angeboten und im Browser als WASM eingebunden. Der öffentliche Quellcode ist in der Oberfläche verlinkt. React: MIT; Vite/TypeScript und weitere Entwicklungsabhängigkeiten gemäß ihren Paketlizenzen. Die Kombination wird als Open-Source-AGPL-Prototyp untersucht; eine kommerzielle Lizenz wurde nicht erworben. Vor Vertrieb sind die vollständigen Lizenz-/Hinweispflichten einschließlich nativer transitiver Abhängigkeiten zu prüfen.
+
+Für die Texterkennung sind Tesseract und das deutsche Modell lokal eingebunden. Die [Lizenzhinweise zur OCR](public/ocr-licenses.txt) liegen dem Browser-Build und den Installationspaketen bei.

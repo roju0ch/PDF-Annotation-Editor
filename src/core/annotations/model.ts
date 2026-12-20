@@ -1,6 +1,9 @@
 import type { Point } from "../viewport";
 /** Coordinates are unrotated PDF user-space points, not CSS or MuPDF page space. */
 export type PdfRect = [number, number, number, number];
+/** The OCR raster follows the displayed CropBox. Word boxes use page points
+ * from its top left, including the rotation in effect at recognition time. */
+export type OcrWord = { text: string; rect: PdfRect };
 export type AnnotationKind = "Ink" | "Text" | "FreeText" | "Stamp";
 export type Annotation = {
   id: number;
@@ -43,6 +46,7 @@ export type PageCommand =
     };
 export type AnnotationCommand =
   | PageCommand
+  | { action: "ocr"; page: number; words: OcrWord[] }
   | {
       action: "create-image";
       page: number;
@@ -81,10 +85,12 @@ export type AnnotationCommand =
   | { action: "redo" };
 export type EditorState = {
   revision: number;
+  textRevision: number;
   dirty: boolean;
   canUndo: boolean;
   canRedo: boolean;
   canPrint: boolean;
+  ocrReadOnly: string | null;
   readOnly: string | null;
   insertReadOnly?: string | null;
   pageReadOnly?: string | null;
