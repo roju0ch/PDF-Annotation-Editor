@@ -100,6 +100,26 @@ function combine(
   right: Layers,
   name: string,
 ) {
+  // Some readers (including MuPDF 1.26) compare equal OCG dictionaries
+  // by value when applying ON/OFF. Give only colliding imports new names.
+  const used = new Set(left.groups.map((g) => g.get("Name").asString()));
+  const reserved = new Set(right.groups.map((g) => g.get("Name").asString()));
+  const suffix = new Map<string, number>();
+  for (const group of right.groups) {
+    const name = group.get("Name").asString();
+    if (!used.has(name)) {
+      used.add(name);
+      continue;
+    }
+    let number = suffix.get(name) ?? 1;
+    let label;
+    do {
+      label = name + " (" + ++number + ")";
+    } while (used.has(label) || reserved.has(label));
+    group.put("Name", target.newString(label));
+    suffix.set(name, number);
+    used.add(label);
+  }
   const order = (config: PDFObject, groups: PDFObject[]) =>
     config.get("Order").isNull() ? groups : items(config.get("Order"));
   const config = (a: PDFObject, b: PDFObject, preferred: PDFObject) => {

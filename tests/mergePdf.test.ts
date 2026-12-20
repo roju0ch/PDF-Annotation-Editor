@@ -185,7 +185,9 @@ it("keeps same-named layers independent in the live view, on redo and on disk", 
       expect(layers.get("D", "Locked").length).toBe(2);
       expect(layers.get("D", "Order", 1, 0).asString()).toBe("B.pdf");
       for (const i of [0, 1]) {
-        expect(saved.getLayerName(i)).toBe("Masse");
+        expect(layers.get("OCGs", i, "Name").asString()).toBe(
+          i === 0 ? "Masse" : "Masse (2)",
+        );
         expect(layers.get("OCGs", i).asIndirect()).toBe(
           saved.findPage(i).get("Resources", "Properties", "L").asIndirect(),
         );
