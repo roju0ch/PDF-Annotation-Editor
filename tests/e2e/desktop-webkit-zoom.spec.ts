@@ -3,6 +3,80 @@ import * as mupdf from "mupdf";
 import { pdfTextFixture } from "../pdfTextFixture";
 import { nativeSaveBridge } from "./nativeSaveHarness";
 
+// The open request can paint the first tiles before ResizeObserver reports
+// the real viewport. Require the fitted scale before deriving any gesture.
+async function waitForRaster(page: Page, dpr: number, target?: number) {
+  const sheet = page.getByTestId("page-0");
+  const readiness = () =>
+    sheet.evaluate(
+      async (sheet, { dpr, target }) => {
+        const world = sheet.closest<HTMLElement>(".world")!;
+        const measure = () => {
+          const stage = world.parentElement!.getBoundingClientRect();
+          // Fit leaves a 24 CSS pixel margin on each side.
+          const scale =
+            target ??
+            Math.min(
+              (stage.width - 48) / parseFloat(sheet.style.width),
+              (stage.height - 48) / parseFloat(sheet.style.height),
+            );
+          const layer = sheet.querySelector<HTMLElement>(".detail-layer");
+          if (!layer) return "missing detail layer";
+          const style = getComputedStyle(world);
+          const layout = Number(sheet.parentElement!.style.zoom);
+          const tiles = [
+            ...layer.querySelectorAll<HTMLCanvasElement>(
+              ".raster-tile, .annotation-raster",
+            ),
+          ];
+          if (
+            style.willChange === "auto" &&
+            new DOMMatrixReadOnly(style.transform).a === 1 &&
+            Math.abs(layout - scale) < 0.001 &&
+            layer.dataset.rendering === "false" &&
+            layer.querySelector(".raster-tile") &&
+            layer.querySelector(".annotation-raster") &&
+            tiles.every(
+              (tile) =>
+                tile.dataset.rendered === "true" &&
+                Math.abs(Number(tile.dataset.scale) - scale * dpr) < 0.001,
+            )
+          )
+            return "ready";
+          return {
+            scale,
+            layout,
+            transform: style.transform,
+            rendering: layer.dataset.rendering,
+            densities: tiles.map((tile) => tile.dataset.scale),
+          };
+        };
+        const state = measure();
+        if (state !== "ready") return state;
+        // Allow a paint between the DOM update and the device screenshot.
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        return measure();
+      },
+      { dpr, target },
+    );
+  await expect
+    .poll(readiness, {
+      message: `Waiting for ${target ?? "page fit"} at DPR ${dpr}`,
+    })
+    .toBe("ready");
+}
+
+// Page zero starts at the world origin. Read its position outside the CSS
+// zoom wrapper so all WebKit versions report viewport coordinates.
+async function pageOrigin(page: Page) {
+  return page.getByTestId("world").evaluate((world) => {
+    const { x, y } = world.getBoundingClientRect();
+    return { x, y };
+  });
+}
+
 async function zoom(page: Page, target: number, wheel: boolean) {
   return page.getByTestId("page-0").evaluate(
     async (sheet, { target, wheel }) => {
@@ -12,11 +86,15 @@ async function zoom(page: Page, target: number, wheel: boolean) {
       // Zoom off center with the wheel to exercise fractional translations.
       const x = bounds.x + bounds.width / 2 - (wheel ? 47 : 0),
         y = bounds.y + bounds.height / 2 - (wheel ? 21 : 0);
-      const before = sheet.getBoundingClientRect();
-      const scale = before.width / parseFloat(sheet.style.width);
+      const before = world.getBoundingClientRect();
+      const scale = Number(sheet.parentElement!.style.zoom);
+      // Some WebKit versions report the sheet width in pre-zoom CSS
+      // pixels. The width ratio still measures the live transform.
+      const width = sheet.getBoundingClientRect().width;
       const tile = sheet.querySelector(".raster-tile")!;
       const firstChange = new Promise<void>((resolve) => {
         const observer = new MutationObserver(() => {
+          if (new DOMMatrixReadOnly(world.style.transform).a === 1) return;
           observer.disconnect();
           resolve();
         });
@@ -54,7 +132,7 @@ async function zoom(page: Page, target: number, wheel: boolean) {
       const after = sheet.getBoundingClientRect();
       return {
         reused: tile.isConnected,
-        liveScale: after.width / parseFloat(sheet.style.width),
+        liveScale: scale * (after.width / width),
         anchorX: x,
         anchorY: y,
         pageX: (x - before.x) / scale,
@@ -114,11 +192,7 @@ async function checkZoom(
     height: platform === "linux" ? 761 : 760,
   });
   await page.goto("");
-  const sheet = page.getByTestId("page-0");
-  const layer = sheet.locator(".detail-layer");
-  await expect(
-    layer.locator('.annotation-raster[data-rendered="true"]').first(),
-  ).toBeAttached();
+  await waitForRaster(page, dpr);
   const doc = new mupdf.PDFDocument(bytes);
   const pdf = doc.loadPage(0);
   try {
@@ -130,30 +204,8 @@ async function checkZoom(
       anchor ??= gesture;
       expect(gesture.reused).toBe(true);
       expect(gesture.liveScale).toBeCloseTo(target, 3);
-      await expect
-        .poll(() =>
-          layer.evaluate((element, density) => {
-            const tiles = [
-              ...element.querySelectorAll<HTMLCanvasElement>(".raster-tile"),
-            ];
-            return (
-              element.dataset.rendering === "false" &&
-              new DOMMatrixReadOnly(
-                getComputedStyle(element.closest(".world")!).transform,
-              ).a === 1 &&
-              tiles.length > 0 &&
-              tiles.every(
-                (tile) =>
-                  Math.abs(Number(tile.dataset.scale) - density) < 0.001,
-              )
-            );
-          }, target * dpr),
-        )
-        .toBe(true);
-      await expect(
-        layer.locator('.annotation-raster[data-rendered="true"]').first(),
-      ).toBeAttached();
-      const bounds = (await sheet.boundingBox())!;
+      await waitForRaster(page, dpr, target);
+      const bounds = await pageOrigin(page);
       expect(
         Math.abs(bounds.x + anchor.pageX * target - gesture.anchorX),
       ).toBeLessThan(0.5);
@@ -194,14 +246,13 @@ async function checkZoom(
         reference.destroy();
       }
     }
-    const before = (await sheet.boundingBox())!;
+    const before = await pageOrigin(page);
     await page.mouse.move(550, 380);
     await page.mouse.down({ button: "middle" });
     await page.mouse.move(480, 335, { steps: 4 });
     await page.mouse.up({ button: "middle" });
-    await expect(layer).toHaveAttribute("data-rendering", "false");
-    await expect(page.getByTestId("world")).toHaveCSS("will-change", "auto");
-    const after = (await sheet.boundingBox())!;
+    await waitForRaster(page, dpr, targets.at(-1));
+    const after = await pageOrigin(page);
     expect(after.x - before.x).toBeCloseTo(-70, 1);
     expect(after.y - before.y).toBeCloseTo(-45, 1);
     expect(await page.getByRole("alert").allTextContents()).toEqual([]);
