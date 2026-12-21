@@ -12,7 +12,7 @@ const large = [{ width: 10000, height: 7000 }];
 const box = { x: 390, y: 720 };
 
 describe("viewport tile plan", () => {
-  it("uses the exact device density for settled Mac tiles within the live pixel budget", () => {
+  it("uses the exact device density for settled desktop WebKit tiles within the live pixel budget", () => {
     const view = { x: -400, y: -250, scale: 1.25 };
     for (const dpr of [1, 1.5, 2]) {
       const tiles = visibleTilePlan(large, [0], [0], view, box, dpr, "device");

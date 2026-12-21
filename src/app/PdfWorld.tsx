@@ -4,22 +4,28 @@ import type { View } from "../core/viewport";
 export function PdfWorld({
   view,
   settled,
+  snapRatio,
   children,
 }: {
   view: View;
   settled?: View;
+  snapRatio?: number;
   children: ReactNode;
 }) {
-  // WKWebView can keep magnifying a composited layer after its tiles refresh.
-  // Commit the resting scale to layout once the gesture has finished.
+  // WebKitGTK and WKWebView can magnify the old layer even after tiles refresh.
+  // At rest, move the zoom into layout and avoid resampling the new tiles at
+  // fractional pixel offsets. Keep the view itself precise for the next gesture.
   const layoutScale = settled?.scale ?? 1;
+  const atRest = settled === view;
+  const position = (value: number) =>
+    atRest && snapRatio ? Math.round(value * snapRatio) / snapRatio : value;
   return (
     <div
       className="world"
       data-testid="world"
       style={{
-        transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale / layoutScale})`,
-        willChange: settled === view ? "auto" : undefined,
+        transform: `translate(${position(view.x)}px, ${position(view.y)}px) scale(${view.scale / layoutScale})`,
+        willChange: atRest ? "auto" : undefined,
       }}
     >
       {settled ? (

@@ -6,8 +6,7 @@ Die Darstellung kombiniert jetzt eine kleine Ganzseitenvorschau mit unabhängig 
 
 Beim Touch-Nachlauf starten die kleinen Übersichten für neu sichtbare Seiten sofort. Die Detailkacheln warten weiterhin auf einen stabilen Kachelplan. Auf freier Fläche folgt die Ansicht bereits kleinen Fingerbewegungen im Verhältnis 1:1. Erst nach dem Loslassen bestimmt die gemessene Wischgeschwindigkeit den Nachlauf. Eine lange Bildpause wird mit dem letzten Bildintervall fortgesetzt, damit die Ansicht weder springt noch unvermittelt stehen bleibt. Bei aktivierter Bewegungsreduktion entfällt der Nachlauf.
 
-
-In der installierten macOS-App skaliert die Geste die vorhandenen Kacheln. Nach 100 ms Ruhe übernimmt das Seitenlayout den Zoomfaktor. Der PDF-Worker zeichnet die sichtbaren Kacheln für den exakten Dokumentzoom und die aktuelle Pixeldichte des Displays. Textanmerkungen und andere native Annotationsbereiche werden relativ zum Rasterursprung ihrer Kachel platziert. Dadurch liegen ihre Pixel und die Hintergrundpixel auf demselben Raster.
+In den installierten Apps für Linux (WebKitGTK) und macOS (WKWebView) skaliert die Geste zunächst die vorhandenen Kacheln. Nach 100 ms Ruhe übernimmt das Seitenlayout den Zoomfaktor. Der PDF-Worker zeichnet die sichtbaren Kacheln für den exakten Dokumentzoom und die aktuelle Pixeldichte des Displays. Textanmerkungen und andere native Annotationsbereiche werden relativ zum Rasterursprung ihrer Kachel platziert. Dadurch liegen ihre Pixel und die Hintergrundpixel auf demselben Raster. Unter Linux richtet die App zusätzlich die ruhende Ansicht auf den nächsten Bildschirmpixel aus. So bleiben die Buchstabenkanten auch bei Zwischenstufen wie 194 % scharf. Für den nächsten Zoomschritt bleibt die genaue Position im Dokument erhalten.
 
 ## Zeichnen und Kommentieren ohne Hintergrund-Neuaufbau
 
@@ -27,6 +26,8 @@ Freihandstriche bleiben als temporäre SVG-Zeichenrückmeldung sichtbar, bis ihr
 - DPR ist auf 4, der Renderer auf 128 Rasterpixel/PDF-Punkt und ein sichtbarer Plan auf 256 Kacheln begrenzt. Bei extremen Bildschirmgrößen werden zentrale Kacheln bevorzugt; die Ganzseitenvorschau bleibt darunter erhalten. Eine in der PDF eingebettete niedrig aufgelöste Rastergrafik gewinnt durch Zoomen keine ursprünglichen Bilddetails zurück.
 
 ## Tatsächliche Prüfung
+
+`tests/e2e/desktop-webkit-zoom.spec.ts` vergleicht Bildschirmaufnahmen von PDF-Text und einer Textanmerkung mit einer direkten MuPDF-Darstellung. Der Test simuliert die Linux-App mit Strg + Mausrad bei 194 % und einfacher sowie doppelter Pixeldichte. Für macOS prüft er die Pinch-Geste. Die separate Linux-Diagnose-App im Desktop-Workflow prüft in WebKitGTK, ob nach dem Zoomen auf 194 % die Vergrößerung per CSS-Transformation endet und die sichtbaren Kacheln die Zielauflösung erreichen. Die Anzeige auf einem konkreten Linux-Mint-System lässt sich mit einer Text-PDF und Strg + Mausrad überprüfen.
 
 `tests/e2e/annotation-rendering.spec.ts` zeichnet mehrere Striche auf einen synthetischen Großplan, hält die native Bildaktualisierung gezielt zurück und prüft, dass weitere echte Bearbeitungen möglich sind. Hintergrund-Canvas-Identitäten, Pixelprüfsummen und Anzahl der Hintergrundanfragen müssen bei Zeichnen, Notiz, Verschieben, Löschen und Undo/Redo identisch bleiben. Anschließend prüft der Test die sichtbare native Darstellung und den echten PDF-Export. `tests/annotation-composite.test.ts` prüft unter anderem native Multiply-Textmarker, Widgets und passende Hintergrundpixel.
 

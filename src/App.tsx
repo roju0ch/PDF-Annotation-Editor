@@ -42,7 +42,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { PdfClient } from "./adapters/pdf/client";
-import { type PdfFile, usesNativeSave } from "./adapters/platform/savePdf";
+import {
+  isAndroidApp,
+  type PdfFile,
+  usesNativeSave,
+} from "./adapters/platform/savePdf";
 import {
   isIosApp,
   readFingerInkPreference,
@@ -126,8 +130,11 @@ function scrollView(
 export default function App() {
   const multipleWindows = supportsMultiplePdfWindows();
   const ios = isIosApp();
-  const macDesktop =
-    isTauri() && !ios && /\bMacintosh\b/.test(navigator.userAgent);
+  const linuxDesktop =
+    isTauri() && !isAndroidApp() && /\bLinux\b/.test(navigator.userAgent);
+  const desktopWebKit =
+    linuxDesktop ||
+    (isTauri() && !ios && /\bMacintosh\b/.test(navigator.userAgent));
   const exportLabel = ios
     ? "PDF speichern …"
     : usesNativeSave()
@@ -195,13 +202,13 @@ export default function App() {
   const [searchMark, setSearchMark] = useState<SearchMark | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const [settledView, setSettledView] = useState<View>(initial);
-  const [macPixelRatio, setMacPixelRatio] = useState(
+  const [displayPixelRatio, setDisplayPixelRatio] = useState(
     () => window.devicePixelRatio || 1,
   );
   useEffect(() => {
-    if (!macDesktop) return;
-    const query = window.matchMedia(`(resolution: ${macPixelRatio}dppx)`);
-    const sync = () => setMacPixelRatio(window.devicePixelRatio || 1);
+    if (!desktopWebKit) return;
+    const query = window.matchMedia(`(resolution: ${displayPixelRatio}dppx)`);
+    const sync = () => setDisplayPixelRatio(window.devicePixelRatio || 1);
     query.addEventListener("change", sync);
     window.addEventListener("resize", sync);
     sync();
@@ -209,8 +216,8 @@ export default function App() {
       query.removeEventListener("change", sync);
       window.removeEventListener("resize", sync);
     };
-  }, [macDesktop, macPixelRatio]);
-  const moving = macDesktop && view !== settledView;
+  }, [desktopWebKit, displayPixelRatio]);
+  const moving = desktopWebKit && view !== settledView;
   useEffect(() => {
     if (!moving) return;
     const timer = window.setTimeout(
@@ -1123,7 +1130,7 @@ export default function App() {
     )
     .slice(0, 6);
   const tiles =
-    macDesktop && view.scale !== settledView.scale
+    desktopWebKit && view.scale !== settledView.scale
       ? null
       : visibleTilePlan(
           pages,
@@ -1131,8 +1138,8 @@ export default function App() {
           visible.map(({ i }) => i),
           view,
           box,
-          macDesktop ? macPixelRatio : window.devicePixelRatio || 1,
-          macDesktop ? "device" : "bucketed",
+          desktopWebKit ? displayPixelRatio : window.devicePixelRatio || 1,
+          desktopWebKit ? "device" : "bucketed",
         );
   usePdfRaster({
     client,
@@ -1143,7 +1150,7 @@ export default function App() {
     onSurfaceChange,
     pages,
     tiles,
-    macDesktop,
+    desktopWebKit,
     visible: visible.map(({ i }) => i),
     eagerOverview: touchCoasting,
     revision: contentRevision,
@@ -1705,7 +1712,8 @@ export default function App() {
             <PdfWorld
               key={generation.current}
               view={view}
-              settled={macDesktop ? settledView : undefined}
+              settled={desktopWebKit ? settledView : undefined}
+              snapRatio={linuxDesktop ? displayPixelRatio : undefined}
             >
               {(continuous
                 ? pages.map((p, i) => ({ p, i }))

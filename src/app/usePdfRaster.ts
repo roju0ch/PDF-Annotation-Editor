@@ -21,7 +21,7 @@ export function usePdfRaster({
   onSurfaceChange,
   pages,
   tiles,
-  macDesktop,
+  desktopWebKit,
   visible,
   eagerOverview,
   revision,
@@ -36,7 +36,7 @@ export function usePdfRaster({
   onSurfaceChange: () => void;
   pages: PageInfo[];
   tiles: Tile[] | null;
-  macDesktop: boolean;
+  desktopWebKit: boolean;
   visible: number[];
   eagerOverview: boolean;
   revision: number;
@@ -73,8 +73,8 @@ export function usePdfRaster({
     for (const layer of layers.current.values())
       layer.dataset.rendering = plannedTiles?.length === 0 ? "false" : "true";
     onRendering(false);
-    // Keep the live tiles during a Mac zoom. A pure pan can still load newly
-    // exposed tiles as soon as their plan is stable.
+    // Keep live tiles during zoom. A pure pan can still load newly exposed
+    // tiles as soon as their plan is stable.
     if (!plannedTiles) {
       waitingForZoom.current = true;
       return;
@@ -319,7 +319,7 @@ export function usePdfRaster({
               canvas,
               host: layer,
               overview: false,
-              alignPatchToTile: macDesktop,
+              alignPatchToTile: desktopWebKit,
               overlay: null,
               nativeRevision: -1,
             };
@@ -379,7 +379,7 @@ export function usePdfRaster({
     };
   }, [
     spec,
-    macDesktop,
+    desktopWebKit,
     pages,
     revision,
     eagerOverview,
