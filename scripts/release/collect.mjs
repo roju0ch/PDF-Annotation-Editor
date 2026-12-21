@@ -15,6 +15,25 @@ if (!root || !/^[a-z0-9-]+$/.test(target) || !formats)
     "Expected bundle directory, target and comma-separated extensions",
   );
 const version = JSON.parse(readFileSync("package.json")).version;
+const {
+  buildId,
+  version: builtVersion,
+  commit,
+} = JSON.parse(readFileSync("dist/build-info.json"));
+const { GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = process.env;
+if (
+  builtVersion !== version ||
+  commit !== process.env.GITHUB_SHA ||
+  buildId !== `${run}.${attempt}-${target}`
+)
+  throw Error("Package does not match the frontend build metadata: " + target);
+
+// Public tag downloads have permanent URLs. Test packages need the full ID
+// even after a ZIP has been downloaded or extracted into a shared folder.
+const tagged =
+  process.env.GITHUB_EVENT_NAME === "push" &&
+  process.env.GITHUB_REF === `refs/tags/v${version}`;
+const packageName = tagged ? target : buildId;
 const extensions = formats.split(",");
 function walk(path) {
   return readdirSync(path, { withFileTypes: true }).flatMap((e) =>
@@ -29,7 +48,7 @@ const entries = extensions.map((ext) => {
   const matches = files.filter((p) => extname(p) === "." + ext);
   if (matches.length !== 1)
     throw Error(`Expected one ${ext}, found ${matches.length}`);
-  const name = installerName(version, target, ext);
+  const name = installerName(version, packageName, ext);
   const bytes = readFileSync(matches[0]);
   copyFileSync(matches[0], join("release-assets", name));
   return {
@@ -43,7 +62,8 @@ writeFileSync(
   JSON.stringify(
     {
       version,
-      commit: process.env.GITHUB_SHA,
+      buildId,
+      commit,
       target,
       signing: process.env.PACKAGE_SIGNING || "unsigned",
       files: entries,
@@ -52,6 +72,8 @@ writeFileSync(
     2,
   ) + "\n",
 );
+if (process.env.GITHUB_OUTPUT)
+  appendFileSync(process.env.GITHUB_OUTPUT, `package=${packageName}\n`);
 console.log(JSON.stringify(entries, null, 2));
 
 for (const entry of entries) {
@@ -62,7 +84,9 @@ for (const entry of entries) {
 if (process.env.GITHUB_STEP_SUMMARY)
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
-    entries
-      .map((e) => `- **${e.name}**: ${e.bytes} bytes; SHA256 \`${e.sha256}\``)
-      .join("\n") + "\n",
+    `**Build-ID** \`${buildId}\`\n\n` +
+      entries
+        .map((e) => `- **${e.name}**: ${e.bytes} bytes; SHA256 \`${e.sha256}\``)
+        .join("\n") +
+      "\n",
   );

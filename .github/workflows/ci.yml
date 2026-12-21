@@ -26,8 +26,8 @@ jobs:
       - run: npm run test:e2e -- tests/e2e/macos-retina.spec.ts tests/e2e/touch-momentum.spec.ts tests/e2e/pdf-search.spec.ts tests/e2e/ocr.spec.ts tests/e2e/print.spec.ts tests/e2e/window-resize.spec.ts tests/e2e/free-text-unicode.spec.ts
         env:
           PLAYWRIGHT_BROWSER: webkit
-      - name: PDF drops in WebKit
-        run: npm run test:e2e -- tests/e2e/pages.spec.ts tests/e2e/external-open.spec.ts --grep "PDF drop"
+      - name: PDF drops and build identification in WebKit
+        run: npm run test:e2e -- tests/e2e/pages.spec.ts tests/e2e/external-open.spec.ts tests/e2e/viewer.spec.ts --grep "PDF drop|Build-ID"
         env:
           PLAYWRIGHT_BROWSER: webkit
   browser:

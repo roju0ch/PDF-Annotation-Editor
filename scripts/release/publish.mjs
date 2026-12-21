@@ -17,6 +17,7 @@ if (
 )
   throw Error("Publication is restricted to approved v0.x.y tag pushes.");
 const assets = [];
+const buildIds = [];
 for (const { target, formats } of platforms) {
   const extensions = Object.keys(formats);
   const manifest = JSON.parse(readFileSync(`release-assets/${target}.json`));
@@ -26,6 +27,16 @@ for (const { target, formats } of platforms) {
     manifest.target !== target
   )
     throw Error("Artifact version/commit mismatch: " + target);
+  // Successful jobs can come from an earlier attempt of the same tag run.
+  const id = /^(\d+)\.([1-9]\d*)-([a-z0-9-]+)$/.exec(manifest.buildId);
+  if (
+    !id ||
+    id[1] !== process.env.GITHUB_RUN_ID ||
+    !(Number(id[2]) <= Number(process.env.GITHUB_RUN_ATTEMPT)) ||
+    id[3] !== target
+  )
+    throw Error("Artifact build ID mismatch: " + target);
+  buildIds.push(`- \`${manifest.buildId}\``);
   if (manifest.files.length !== extensions.length)
     throw Error("Artifact inventory mismatch: " + target);
   for (const ext of extensions) {
@@ -74,7 +85,7 @@ writeFileSync(
     )
     .join("\n") + "\n",
 );
-const notes = `Testversion ${tag} – keine stabile Veröffentlichung.\n\nWindows: NSIS mit WebView2-Offline-Installer. macOS: separate Intel-/Apple-Silicon-DMGs. Linux x64: AppImage und DEB. Android: ARM64-Test-APK.\n\nSignierungsstatus siehe die beigefügten Plattform-Manifeste. Ohne eigene Zertifikate sind Desktop-Pakete unsigniert/ad-hoc-signiert und die APK hat einen kurzlebigen CI-Testschlüssel: Android-Updates zwischen solchen Builds erfordern Deinstallation. Keine Store-Freigabe oder Zusage für jedes Gerät.\n\nInstallation, Signierung, Systemvoraussetzungen und Einschränkungen: https://github.com/${process.env.GITHUB_REPOSITORY}/blob/${tag}/docs/RELEASES.md\n\nProgrammdateien und MuPDF-WASM sind lokal enthalten. Prüfsummen: SHA256SUMS.txt. Quellcode und AGPL-Lizenz liegen am selben Tag.\n`;
+const notes = `Testversion ${tag} – keine stabile Veröffentlichung.\n\nWindows: NSIS mit WebView2-Offline-Installer. macOS: separate Intel-/Apple-Silicon-DMGs. Linux x64: AppImage und DEB. Android: ARM64-Test-APK.\n\n**Build-IDs**\n\n${buildIds.join("\n")}\n\nSignierungsstatus siehe die beigefügten Plattform-Manifeste. Ohne eigene Zertifikate sind Desktop-Pakete unsigniert/ad-hoc-signiert und die APK hat einen kurzlebigen CI-Testschlüssel: Android-Updates zwischen solchen Builds erfordern Deinstallation. Keine Store-Freigabe oder Zusage für jedes Gerät.\n\nInstallation, Signierung, Systemvoraussetzungen und Einschränkungen: https://github.com/${process.env.GITHUB_REPOSITORY}/blob/${tag}/docs/RELEASES.md\n\nProgrammdateien und MuPDF-WASM sind lokal enthalten. Prüfsummen: SHA256SUMS.txt. Quellcode und AGPL-Lizenz liegen am selben Tag.\n`;
 writeFileSync("release-notes.md", notes);
 const gh = (args) => execFileSync("gh", args, { stdio: "inherit" });
 // A new tag is public only after the complete draft upload succeeds.

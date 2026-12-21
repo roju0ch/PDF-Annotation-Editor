@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def sim(*arguments, **options):
@@ -41,7 +42,10 @@ def main(root):
                 ["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True, timeout=60
             )
             sim("install", udid, str(app), timeout=120)
-            sim("launch", udid, "io.github.roju0ch.pdfannotationeditor", timeout=60)
+            # The first simctl launch after a cold CI boot can outlast a minute.
+            launch_start = time.monotonic()
+            sim("launch", udid, "io.github.roju0ch.pdfannotationeditor", timeout=180)
+            print(f"simctl launch completed in {time.monotonic() - launch_start:.1f}s", flush=True)
             sim("terminate", udid, "io.github.roju0ch.pdfannotationeditor", timeout=60)
     finally:
         if booted_here:

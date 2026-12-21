@@ -38,7 +38,7 @@ Die App verwendet den von WKWebView gemeldeten Eingabetyp. Während einer aktive
    | `IOS_CERTIFICATE_PASSWORD` | Passwort der `.p12` |
    | `IOS_MOBILE_PROVISION` | Base64 des Ad-Hoc-Profils |
 
-3. **Actions → iPadOS builds and native PDF tests → Run workflow** auswählen, den geprüften Branch wählen und **sign_device** aktivieren. Nach Freigabe und erfolgreicher Signaturprüfung **ipados-arm64-ad-hoc** herunterladen und entpacken.
+3. **Actions → iPadOS builds and native PDF tests → Run workflow** auswählen, den geprüften Branch wählen und **sign_device** aktivieren. Nach Freigabe und erfolgreicher Signaturprüfung **ipados-arm64-ad-hoc-…** herunterladen und entpacken.
 4. Das registrierte und entsperrte iPad per Kabel mit einem Mac verbinden, dem Mac auf dem iPad vertrauen und das IPA über **Apple Configurator → Hinzufügen → Apps** aus dem lokalen Ordner oder über **Xcode → Window → Devices and Simulators → Installed Apps** installieren. Danach **PDF Viewer** auf dem iPad starten.
 
 Der öffentliche Build prüft die ARM64-Kompilierung ohne Apple-Schlüssel. Der Simulator-Bundle ist für einen ARM64-Mac mit Xcode. Lokale Entwicklungssignierung kann auf einem Mac in Xcode eingerichtet werden. Für TestFlight kann der Verantwortliche mit Zugriff auf App Store Connect ein App-Store-Connect-Archiv signieren, in Xcode Organizer hochladen und einer TestFlight-Gruppe zuweisen. Diese Schritte sind eigenständig und der Workflow löst keine Veröffentlichung aus.

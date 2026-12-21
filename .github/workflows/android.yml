@@ -19,6 +19,8 @@ permissions:
   contents: read
 jobs:
   apk:
+    env:
+      PDF_BUILD_TARGET: android-arm64-test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -85,6 +87,7 @@ jobs:
       - name: Require unchanged Rust lockfile
         run: git diff --exit-code -- src-tauri/Cargo.lock
       - name: Sign and verify installable test APK
+        id: collect
         env:
           SIGN_ANDROID: ${{ inputs.sign_android && 'true' || 'false' }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -96,7 +99,7 @@ jobs:
         run: python3 scripts/release/verify-associations.py android "$RUNNER_TEMP/signed-apk/editor.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: installer-android-arm64-test
+          name: installer-${{ steps.collect.outputs.package }}
           path: release-assets/
           if-no-files-found: error
           compression-level: 0

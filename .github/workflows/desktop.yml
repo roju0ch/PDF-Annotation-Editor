@@ -64,6 +64,7 @@ jobs:
       run:
         shell: bash
     env:
+      PDF_BUILD_TARGET: ${{ matrix.label }}
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -174,6 +175,7 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a dbus-run-session -- python3 scripts/release/test-desktop-windows.py "src-tauri/target/${{ matrix.target }}/release/pdf-annotation-editor"
       - name: Collect packages and checksums
+        id: collect
         env:
           PACKAGE_SIGNING: ${{ (runner.os == 'Windows' && inputs.sign_windows && 'authenticode') || (runner.os == 'macOS' && inputs.sign_macos && 'developer-id-notarized') || 'unsigned-or-ad-hoc' }}
         run: node scripts/release/collect.mjs src-tauri/target/${{ matrix.target }}/release/bundle ${{ matrix.label }} ${{ matrix.formats }}
@@ -182,7 +184,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: installer-${{ matrix.label }}
+          name: installer-${{ steps.collect.outputs.package }}
           path: release-assets/
           if-no-files-found: error
           compression-level: 0
