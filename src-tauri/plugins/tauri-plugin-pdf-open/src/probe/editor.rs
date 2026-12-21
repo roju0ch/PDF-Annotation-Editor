@@ -79,11 +79,7 @@ fn check_clipboard<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<
 
 // Exercise the installed engine's File/DataTransfer implementation in each
 // actual editor WebView. The OS drag source itself remains a manual check.
-fn insert_drop<R: Runtime>(
-    window: &WebviewWindow<R>,
-    action: &str,
-    focused: &str,
-) -> Result<()> {
+fn insert_drop<R: Runtime>(window: &WebviewWindow<R>, action: &str, focused: &str) -> Result<()> {
     window.eval(include_str!("drop.js"))?;
     wait(
         window,
@@ -106,7 +102,41 @@ fn undo_drop<R: Runtime>(window: &WebviewWindow<R>, original_count: usize) -> Re
     )
 }
 
+// Exercise real WebKitGTK, including its default user agent and display scale.
+#[cfg(target_os = "linux")]
+fn check_zoom<R: Runtime>(window: &WebviewWindow<R>) -> Result<()> {
+    wait(
+        window,
+        r#"!!document.querySelector('.detail-layer[data-rendering="false"] .raster-tile')"#,
+    )?;
+    window.eval(
+        r#"(() => {
+          const stage = document.querySelector('.stage');
+          const box = stage.getBoundingClientRect();
+          const scale = Number(stage.querySelector('.raster-tile').dataset.scale) / devicePixelRatio;
+          stage.dispatchEvent(new WheelEvent('wheel', {
+            ctrlKey: true, bubbles: true, cancelable: true,
+            clientX: box.x + box.width / 2, clientY: box.y + box.height / 2,
+            deltaY: -Math.log(1.94 / scale) / 0.002
+          }));
+        })()"#,
+    )?;
+    wait(
+        window,
+        r#"(() => {
+          const world = document.querySelector('.world');
+          const tiles = [...world.querySelectorAll('.raster-tile')];
+          return world.style.willChange === 'auto' &&
+            new DOMMatrixReadOnly(getComputedStyle(world).transform).a === 1 &&
+            !world.querySelector('[data-rendering="true"]') && tiles.length > 0 &&
+            tiles.every(t => Math.abs(Number(t.dataset.scale) - 1.94 * devicePixelRatio) < 0.001);
+        })()"#,
+    )
+}
+
 fn check_editor<R: Runtime>(first: &WebviewWindow<R>, second: &WebviewWindow<R>) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    check_zoom(first)?;
     check_clipboard(first, second)?;
     first.eval("document.querySelector('[aria-label=\"Nächste Seite\"]').click()")?;
     wait(

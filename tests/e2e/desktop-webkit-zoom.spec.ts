@@ -3,45 +3,66 @@ import * as mupdf from "mupdf";
 import { pdfTextFixture } from "../pdfTextFixture";
 import { nativeSaveBridge } from "./nativeSaveHarness";
 
-test.use({ deviceScaleFactor: 2 });
-
-async function pinch(page: Page, target: number) {
-  return page.getByTestId("page-0").evaluate(async (sheet, target) => {
-    const world = sheet.closest<HTMLElement>(".world")!;
-    const stage = world.parentElement!;
-    const bounds = stage.getBoundingClientRect();
-    const x = bounds.x + bounds.width / 2,
-      y = bounds.y + bounds.height / 2;
-    const before = sheet.getBoundingClientRect();
-    const scale = before.width / parseFloat(sheet.style.width);
-    const tile = sheet.querySelector(".raster-tile")!;
-    const firstChange = new Promise<void>((resolve) => {
-      const observer = new MutationObserver(() => {
-        observer.disconnect();
-        resolve();
+async function zoom(page: Page, target: number, wheel: boolean) {
+  return page.getByTestId("page-0").evaluate(
+    async (sheet, { target, wheel }) => {
+      const world = sheet.closest<HTMLElement>(".world")!;
+      const stage = world.parentElement!;
+      const bounds = stage.getBoundingClientRect();
+      // Zoom off center with the wheel to exercise fractional translations.
+      const x = bounds.x + bounds.width / 2 - (wheel ? 47 : 0),
+        y = bounds.y + bounds.height / 2 - (wheel ? 21 : 0);
+      const before = sheet.getBoundingClientRect();
+      const scale = before.width / parseFloat(sheet.style.width);
+      const tile = sheet.querySelector(".raster-tile")!;
+      const firstChange = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(world, {
+          attributes: true,
+          attributeFilter: ["style"],
+        });
       });
-      observer.observe(world, { attributes: true, attributeFilter: ["style"] });
-    });
-    for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
-      stage.dispatchEvent(
-        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
-          clientX: x,
-          clientY: y,
-          scale: type === "gesturestart" ? 1 : target / scale,
-        }),
-      );
-    }
-    await firstChange;
-    const after = sheet.getBoundingClientRect();
-    return {
-      reused: tile.isConnected,
-      liveScale: after.width / parseFloat(sheet.style.width),
-      anchorX: x,
-      anchorY: y,
-      pageX: (x - before.x) / scale,
-      pageY: (y - before.y) / scale,
-    };
-  }, target);
+      if (wheel) {
+        stage.dispatchEvent(
+          new WheelEvent("wheel", {
+            ctrlKey: true,
+            clientX: x,
+            clientY: y,
+            deltaY: -Math.log(target / scale) / 0.002,
+            cancelable: true,
+            bubbles: true,
+          }),
+        );
+      } else {
+        for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+          stage.dispatchEvent(
+            Object.assign(
+              new Event(type, { bubbles: true, cancelable: true }),
+              {
+                clientX: x,
+                clientY: y,
+                scale: type === "gesturestart" ? 1 : target / scale,
+              },
+            ),
+          );
+        }
+      }
+      await firstChange;
+      const after = sheet.getBoundingClientRect();
+      return {
+        reused: tile.isConnected,
+        liveScale: after.width / parseFloat(sheet.style.width),
+        anchorX: x,
+        anchorY: y,
+        pageX: (x - before.x) / scale,
+        pageY: (y - before.y) / scale,
+      };
+    },
+    { target, wheel },
+  );
 }
 
 // Compare visible glyphs in a device-pixel screenshot with a direct MuPDF render.
@@ -74,18 +95,24 @@ function expectInkMatches(
   expect(Math.sqrt(error / ink)).toBeLessThan(0.15);
 }
 
-test("macOS settles PDF text and native FreeText on the Retina pixel grid", async ({
-  page,
-}) => {
+async function checkZoom(
+  page: Page,
+  platform: "macos" | "linux",
+  dpr: number,
+  targets: readonly number[],
+) {
   const bytes = pdfTextFixture();
-  await nativeSaveBridge(page, "saved", "macos", [
+  await nativeSaveBridge(page, "saved", platform, [
     {
       id: "00000000-0000-4000-8000-000000000001",
-      fileName: "Retina-Schriftprobe.pdf",
+      fileName: "Schriftprobe.pdf",
       base64: bytes.toString("base64"),
     },
   ]);
-  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.setViewportSize({
+    width: 1100,
+    height: platform === "linux" ? 761 : 760,
+  });
   await page.goto("");
   const sheet = page.getByTestId("page-0");
   const layer = sheet.locator(".detail-layer");
@@ -95,8 +122,12 @@ test("macOS settles PDF text and native FreeText on the Retina pixel grid", asyn
   const doc = new mupdf.PDFDocument(bytes);
   const pdf = doc.loadPage(0);
   try {
-    for (const target of [1.25, 1.65, 2]) {
-      const gesture = await pinch(page, target);
+    // Measure all zooms against the original document point, so snapping
+    // the displayed pixels cannot hide drift across successive gestures.
+    let anchor;
+    for (const target of targets) {
+      const gesture = await zoom(page, target, platform === "linux");
+      anchor ??= gesture;
       expect(gesture.reused).toBe(true);
       expect(gesture.liveScale).toBeCloseTo(target, 3);
       await expect
@@ -107,13 +138,16 @@ test("macOS settles PDF text and native FreeText on the Retina pixel grid", asyn
             ];
             return (
               element.dataset.rendering === "false" &&
+              new DOMMatrixReadOnly(
+                getComputedStyle(element.closest(".world")!).transform,
+              ).a === 1 &&
               tiles.length > 0 &&
               tiles.every(
                 (tile) =>
                   Math.abs(Number(tile.dataset.scale) - density) < 0.001,
               )
             );
-          }, target * 2),
+          }, target * dpr),
         )
         .toBe(true);
       await expect(
@@ -121,19 +155,19 @@ test("macOS settles PDF text and native FreeText on the Retina pixel grid", asyn
       ).toBeAttached();
       const bounds = (await sheet.boundingBox())!;
       expect(
-        Math.abs(bounds.x + gesture.pageX * target - gesture.anchorX),
+        Math.abs(bounds.x + anchor.pageX * target - gesture.anchorX),
       ).toBeLessThan(0.5);
       expect(
-        Math.abs(bounds.y + gesture.pageY * target - gesture.anchorY),
+        Math.abs(bounds.y + anchor.pageY * target - gesture.anchorY),
       ).toBeLessThan(0.5);
 
       const matrix: mupdf.Matrix = [
-        target * 2,
+        target * dpr,
         0,
         0,
-        target * 2,
-        2 * bounds.x,
-        2 * bounds.y,
+        target * dpr,
+        dpr * bounds.x,
+        dpr * bounds.y,
       ];
       const reference = pdf.toPixmap(
         matrix,
@@ -166,6 +200,7 @@ test("macOS settles PDF text and native FreeText on the Retina pixel grid", asyn
     await page.mouse.move(480, 335, { steps: 4 });
     await page.mouse.up({ button: "middle" });
     await expect(layer).toHaveAttribute("data-rendering", "false");
+    await expect(page.getByTestId("world")).toHaveCSS("will-change", "auto");
     const after = (await sheet.boundingBox())!;
     expect(after.x - before.x).toBeCloseTo(-70, 1);
     expect(after.y - before.y).toBeCloseTo(-45, 1);
@@ -174,4 +209,19 @@ test("macOS settles PDF text and native FreeText on the Retina pixel grid", asyn
     pdf.destroy();
     doc.destroy();
   }
-});
+}
+
+for (const [platform, dpr, targets] of [
+  ["macos", 2, [1.25, 1.65, 2]],
+  ["linux", 1, [1.94, 1.5, 2]],
+  ["linux", 2, [1.94]],
+] as const) {
+  test.describe(`${platform} at DPR ${dpr}`, () => {
+    test.use({ deviceScaleFactor: dpr });
+    test("settles PDF text and native FreeText on the display pixel grid", async ({
+      page,
+    }) => {
+      await checkZoom(page, platform, dpr, targets);
+    });
+  });
+}

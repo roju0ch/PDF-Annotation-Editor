@@ -23,7 +23,7 @@ jobs:
       - run: npm ci
       - run: node scripts/fixtures.mjs
       - run: npx playwright install webkit
-      - run: npm run test:e2e -- tests/e2e/macos-retina.spec.ts tests/e2e/touch-momentum.spec.ts tests/e2e/pdf-search.spec.ts tests/e2e/ocr.spec.ts tests/e2e/print.spec.ts tests/e2e/window-resize.spec.ts tests/e2e/free-text-unicode.spec.ts
+      - run: npm run test:e2e -- tests/e2e/desktop-webkit-zoom.spec.ts tests/e2e/touch-momentum.spec.ts tests/e2e/pdf-search.spec.ts tests/e2e/ocr.spec.ts tests/e2e/print.spec.ts tests/e2e/window-resize.spec.ts tests/e2e/free-text-unicode.spec.ts
         env:
           PLAYWRIGHT_BROWSER: webkit
       - name: PDF drops and build identification in WebKit

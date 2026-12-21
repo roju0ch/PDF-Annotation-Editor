@@ -85,7 +85,7 @@ export async function replaceSurfaceOverlay(
   const canvas = document.createElement("canvas");
   canvas.className = "annotation-raster";
   canvas.setAttribute("aria-hidden", "true");
-  // Position a macOS detail patch from its tile origin in integer raster pixels.
+  // Position the detail patch from its tile origin in integer raster pixels.
   // Independently rounding the patch's four CSS edges can shift a glyph by a
   // device pixel. Its backing stays cropped and the clean tile stays reusable.
   Object.assign(
