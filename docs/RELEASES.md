@@ -48,6 +48,12 @@ Kein automatisches Merge und keine stabile Veröffentlichung. `v1.*` startet die
 
 Unter **Settings → Rules → Rulesets** empfiehlt sich eine Tag-Regel für `v*`, die Erstellung auf freigabeberechtigte Personen beschränkt und Änderung/Löschung verbietet. Branchschutz/Review für `main` verwenden. Diese Repository-Regeln werden durch den PR nicht automatisch verändert. Ein mit dem normalen Workflow-`GITHUB_TOKEN` gepushtes Tag löst keinen weiteren Workflow aus; Tags deshalb durch einen berechtigten Menschen/Codex-Zugang erstellen, nicht über einen solchen Bot-Token. Eine GitHub-Release-Seite vorab manuell zu veröffentlichen ist nicht Teil dieses Ablaufs.
 
+### Automatische Wiederholung bei Kapazitätsengpässen
+
+Nach einem fehlgeschlagenen Release-Tag-Lauf prüft **Retry release on runner shortage** die Jobdaten des jeweiligen Versuchs. Nur wenn alle betroffenen Jobs ohne Runner und ohne ausgeführte Schritte geblieben sind und GitHub sowohl die gescheiterte Runner-Zuteilung als auch den Kapazitätsengpass meldet, startet der Workflow **Re-run failed jobs**. Erfolgreiche Jobs bleiben erhalten. Insgesamt sind bis zu drei Versuche einschliesslich manueller Wiederholungen für die Automatik vorgesehen.
+
+Test- und Buildfehler, gemischte Fehler, manuelle Abbrüche und unbekannte Meldungen lösen keine Wiederholung aus. Die Freigabeprüfungen bleiben unverändert. Unter **Actions** zeigt der ursprüngliche Lauf die Versuche. Der separate Workflow verwendet ausschliesslich Code vom Standardbranch und benötigt keine zusätzlichen Secrets.
+
 ### Welche Version erscheint in der README?
 
 Es gilt die numerisch höchste veröffentlichte Vorabversion mit einem gültigen `v0.x.y`-Tag und dem vollständigen Release-Inventar. Dieses umfasst sechs versionierte Installer für fünf Plattform-/Architektur-Kombinationen, die zugehörigen fünf Manifeste und `SHA256SUMS.txt`. Alle Dateien müssen von GitHub als vollständig hochgeladen gemeldet sein. Entwürfe, unvollständige Versionen und stabile Releases sind von der Auswahl ausgeschlossen. Vor dem Schreiben prüft der Job die sechs von GitHub gemeldeten, taggebundenen Installer-URLs mit anonymen HTTP-Anfragen. Ein Zugriffsfehler lässt die bisherige Tabelle stehen.
