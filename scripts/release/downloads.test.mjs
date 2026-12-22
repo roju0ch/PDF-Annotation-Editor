@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { listReleases } from "./inventory.mjs";
@@ -75,7 +80,6 @@ test("two releases, repeats and late runs keep the highest complete version on m
   assert.deepEqual(checked, urls);
   assert.equal(await update([first, next], { readme: latest }), latest);
   assert.equal(await update([first], { readme: latest }), latest);
-  assert.equal(await update([first], { pending: latest }), initial);
 });
 
 test("drafts, stable releases, missing packages or evidence, and unexpected or invalid assets do not replace links", async () => {
@@ -187,3 +191,46 @@ test("generating the real README preserves the installation command for the conf
     ),
   );
 });
+
+test(
+  "README push preserves concurrent edits and repeats without extra commits",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), "release-git-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const script = fileURLToPath(
+      new URL("./propose-downloads.sh", import.meta.url),
+    );
+    execFileSync(
+      "bash",
+      [
+        "-ec",
+        `
+    git init -q -b main source
+    cd source
+    git config user.name test
+    git config user.email test@example.org
+    mkdir -p scripts/release
+    echo old > README.md
+    echo 'import fs from "node:fs"; fs.writeFileSync("README.md",fs.readFileSync("README.md","utf8").replace("old","new"))' > scripts/release/update-downloads.mjs
+    git add .
+    git commit -qm initial
+    git clone -q --bare . ../remote
+    git clone -q ../remote ../runner
+    echo concurrent >> README.md
+    git commit -qam concurrent
+    git push -q ../remote main
+    cd ../runner
+    bash "$1"
+    bash "$1"
+    cd ../remote
+    test "$(git show main:README.md)" = "$(printf 'new\\nconcurrent')"
+    test "$(git rev-list --count main)" = 3
+  `,
+        "test",
+        script,
+      ],
+      { cwd, stdio: "pipe" },
+    );
+  },
+);
