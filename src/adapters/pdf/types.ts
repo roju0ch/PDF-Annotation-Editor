@@ -91,6 +91,7 @@ export type Reply = {
   nextOffset?: number;
   matchQuads?: Quad[];
   annotations?: Annotation[];
+  pageScale?: number;
   editor?: EditorState;
   selected?: number | number[] | null;
   clipboard?: AnnotationClipboard;

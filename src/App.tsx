@@ -1,3 +1,4 @@
+import { DimensionStatus } from "./app/DimensionTools";
 import {
   ManualTextCopy,
   PdfTextHighlight,
@@ -663,7 +664,7 @@ export default function App() {
       const { pages, box, scrollLayout } = current.current;
       if (!pages.length) return;
       e.preventDefault();
-      annotationInput.current.cancel();
+      annotationInput.current.navigate();
       const mode = e.deltaMode;
       const dy = wheelPixels(e.deltaY, mode, box.y);
       if (e.ctrlKey) {
@@ -693,7 +694,7 @@ export default function App() {
         event.preventDefault();
         clearHold();
         annotationInput.current.closeContext();
-        annotationInput.current.cancel();
+        annotationInput.current.navigate();
         trackpadScale = 1;
         return;
       }
@@ -793,7 +794,7 @@ export default function App() {
       if (points.size || consumed.size) return;
       if (e.button === 1 || (e.button === 0 && space)) {
         middlePasteBlocked = e.button === 1;
-        annotationInput.current.cancel();
+        annotationInput.current.navigate();
         drag = local(e);
         mousePointer = e.pointerId;
         el.setPointerCapture(e.pointerId);
@@ -949,7 +950,7 @@ export default function App() {
         textInput.current.finish();
       } else if (e.type === "pointerup") {
         if (pencilActive) annotationInput.current.move(local(e));
-        annotationInput.current.finish(local(e));
+        if (!drag) annotationInput.current.finish(local(e));
       } else annotationInput.current.cancel();
       mousePointer = null;
       pencilActive = false;
@@ -1109,7 +1110,11 @@ export default function App() {
       window.removeEventListener("paste", preventMiddlePaste, true);
       window.removeEventListener("keydown", keydown);
       window.removeEventListener("keyup", keyup);
-      document.removeEventListener("pointerdown", startPointerInteraction, true);
+      document.removeEventListener(
+        "pointerdown",
+        startPointerInteraction,
+        true,
+      );
       document.removeEventListener("pointerdown", outsideCopyMenu);
       window.removeEventListener("resize", dismissCopyMenu);
       window.removeEventListener("blur", reset);
@@ -1684,7 +1689,13 @@ export default function App() {
         )}
         <div
           ref={stage}
-          className={textMode ? "stage pdf-text-tool" : "stage"}
+          className={
+            textMode
+              ? "stage pdf-text-tool"
+              : annotation.tool === "dimension"
+                ? "stage dimension-tool"
+                : "stage"
+          }
           data-testid="viewport"
           tabIndex={0}
           aria-label="PDF-Arbeitsfläche"
@@ -1831,36 +1842,40 @@ export default function App() {
           stage={stage}
         />
       )}
-      <footer>
-        {annotation.selection.length > 1 && (
-          <span className="selection-count" role="status">
-            {annotation.selection.length} ausgewählt
-          </span>
-        )}
-        <span className="edit-status" role="status">
-          {annotation.busy
-            ? "Verarbeitung …"
-            : annotation.unsaved
-              ? "Ungesicherte Änderungen"
+      {annotation.tool === "dimension" ? (
+        <DimensionStatus editor={annotation} />
+      ) : (
+        <footer>
+          {annotation.selection.length > 1 && (
+            <span className="selection-count" role="status">
+              {annotation.selection.length} ausgewählt
+            </span>
+          )}
+          <span className="edit-status" role="status">
+            {annotation.busy
+              ? "Verarbeitung …"
+              : annotation.unsaved
+                ? "Ungesicherte Änderungen"
+                : ""}
+            {textMode && (pdfText.pending || pdfText.notice) && !annotation.busy
+              ? `${annotation.unsaved ? " · " : ""}${pdfText.pending ? "Textauswahl wird vorbereitet …" : pdfText.notice}`
               : ""}
-          {textMode && (pdfText.pending || pdfText.notice) && !annotation.busy
-            ? `${annotation.unsaved ? " · " : ""}${pdfText.pending ? "Textauswahl wird vorbereitet …" : pdfText.notice}`
-            : ""}
-          {!textMode && annotation.notice && !annotation.busy
-            ? `${annotation.unsaved ? " · " : ""}${annotation.notice}`
-            : ""}
-        </span>
-        <span className="filename">{name || "Keine Datei geöffnet"}</span>
-        <span className="document-status">
-          {loading
-            ? "Wird geöffnet …"
-            : rendering
-              ? "Details werden geladen …"
-              : ready
-                ? `${pages.length} Seiten · ${annotation.state.readOnly ? "Nur Ansicht" : "Native Annotationen"}`
-                : "Bereit"}
-        </span>
-      </footer>
+            {!textMode && annotation.notice && !annotation.busy
+              ? `${annotation.unsaved ? " · " : ""}${annotation.notice}`
+              : ""}
+          </span>
+          <span className="filename">{name || "Keine Datei geöffnet"}</span>
+          <span className="document-status">
+            {loading
+              ? "Wird geöffnet …"
+              : rendering
+                ? "Details werden geladen …"
+                : ready
+                  ? `${pages.length} Seiten · ${annotation.state.readOnly ? "Nur Ansicht" : "Native Annotationen"}`
+                  : "Bereit"}
+          </span>
+        </footer>
+      )}
     </main>
   );
 }

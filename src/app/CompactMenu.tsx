@@ -61,6 +61,7 @@ const paths = {
   note: "M4 3h16v12l-6 6H4V3Zm10 18v-7h6M8 7h8M8 11h5",
   text: "M3 4h18v16H3V4Zm5 4h8M12 8v8M10 16h4",
   image: "M3 4h18v16H3V4Zm0 12 6-6 5 5 3-3 4 4M16 8h.01",
+  dimension: "M4 4v16M20 4v16M2 10h20M1 13l6-6m10 6 6-6M9 16h6",
   eraser: "m3 15 11-11 7 7-10 10H9l-6-6Zm5-5 7 7M11 21h10",
   settings: "M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6",
   open: "M3 7h6l2-3h10v16H3V7Zm0 4h18",

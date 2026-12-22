@@ -1,4 +1,15 @@
 import {
+  shift,
+  userUnit,
+  type Dimension,
+} from "../../core/annotations/dimension";
+import {
+  pageScale,
+  readDimension,
+  setPageScale,
+  writeDimension,
+} from "./dimension";
+import {
   checkSnapshot,
   MAX_CLIPBOARD_BYTES,
 } from "../../core/annotations/clipboard";
@@ -263,13 +274,19 @@ export class AnnotationEditor {
       page.destroy();
     }
   }
+  scale(index: number) {
+    return pageScale(this.doc.findPage(index));
+  }
   list(index: number): Annotation[] {
     const p = this.doc.loadPage(index);
     try {
-      const inv = inverse(p.getTransform());
+      const matrix = p.getTransform(),
+        inv = inverse(matrix);
       return p.getAnnotations().map((a) => {
         const type = a.getType(),
           flags = a.getFlags();
+        const dimension =
+          type === "Line" ? readDimension(a, userUnit(matrix)) : undefined;
         const rect = mupdf.Rect.transform(
           supported(type) && a.getObject().isIndirect() && type !== "Ink"
             ? a.getRect()
@@ -278,7 +295,7 @@ export class AnnotationEditor {
         );
         const editable =
           !this.readOnly &&
-          supported(type) &&
+          (supported(type) || !!dimension) &&
           (type !== "Stamp" ||
             (a.getObject().get("IT").asName() === "StampImage" &&
               a.getObject().get("AP", "N").isStream())) &&
@@ -307,7 +324,8 @@ export class AnnotationEditor {
           color: hex(
             type === "FreeText" ? a.getDefaultAppearance().color : a.getColor(),
           ),
-          width: type === "Ink" ? a.getBorderWidth() : 0,
+          dimension,
+          width: type === "Ink" || dimension ? a.getBorderWidth() : 0,
           fontSize: type === "FreeText" ? a.getDefaultAppearance().size : 14,
           ...(type === "FreeText"
             ? {
@@ -427,6 +445,14 @@ export class AnnotationEditor {
       ) => {
         checkPoint(offset);
         const { x, y } = offset;
+        if (item.dimension) {
+          const d = item.dimension;
+          return {
+            ...d,
+            start: shift(d.start, offset),
+            end: shift(d.end, offset),
+          };
+        }
         if (item.type === "Ink")
           a.setInkList(
             item.ink!.map((path) =>
@@ -445,7 +471,16 @@ export class AnnotationEditor {
       const hadRedo = this.doc.canRedo();
       this.doc.beginOperation(c.action);
       try {
-        if (c.action === "ocr") {
+        if (c.action === "set-scale") {
+          setPageScale(this.doc, p.getObject(), c.scale);
+          id = null;
+        } else if (c.action === "create-dimension") {
+          const a = p.createAnnotation("Line");
+          id = a.getObject().asIndirect();
+          a.setFlags(mupdf.PDFAnnotation.IS_PRINT);
+          a.setColor(rgb(c.color));
+          writeDimension(this.doc, p, a, c.dimension);
+        } else if (c.action === "ocr") {
           const reason = ocrRestriction(this.doc, this.readOnly);
           if (reason) throw new Error(reason);
           addOcrLayer(this.doc, p, c.words);
@@ -557,7 +592,11 @@ export class AnnotationEditor {
               return result;
             };
             id = clip.items.map((item, index) => {
-              if (!item.editable || !supported(item.type))
+              if (
+                !item.editable ||
+                (!supported(item.type) &&
+                  !(item.type === "Line" && item.dimension))
+              )
                 throw new Error("Nicht unterstützter Zwischenablageinhalt.");
               const a = p.createAnnotation(item.type);
               const object = a.getObject();
@@ -572,6 +611,25 @@ export class AnnotationEditor {
                 clip.objects.get(index).resolve(),
               );
               copied.forEach((value, key) => object.put(key, value));
+              if (item.dimension) {
+                const d = item.dimension;
+                const remap = (point: Point) => {
+                  const [x, y] = shifted(point);
+                  return transform({ x, y }, inverse(matrix));
+                };
+                writeDimension(this.doc, p, a, {
+                  ...d,
+                  start: remap(d.start),
+                  end: remap(d.end),
+                  userUnit: userUnit(matrix),
+                  offset: (d.offset * d.userUnit) / userUnit(matrix),
+                  rotation:
+                    d.rotation -
+                    clip.pageRotation +
+                    p.getObject().getInheritable("Rotate").asNumber(),
+                });
+                return object.asIndirect();
+              }
               if (item.type === "Ink") {
                 if (!item.ink?.length)
                   throw new Error("Ungültiger Freihandpfad.");
@@ -666,8 +724,9 @@ export class AnnotationEditor {
               throw new Error(
                 "Die Auswahl enthält eine nicht bearbeitbare Annotation.",
               );
-            move(a, item, c.offset);
-            updateAnnotation(a, this.doc, p);
+            const dimension = move(a, item, c.offset);
+            if (dimension) writeDimension(this.doc, p, a, dimension);
+            else updateAnnotation(a, this.doc, p);
           }
           id = null;
         } else {
@@ -712,6 +771,19 @@ export class AnnotationEditor {
           } else {
             resolveFreeTextFont(this.doc, a, p);
             const patch = c.patch;
+            let dimension: Dimension | undefined = item.dimension;
+            if (patch.dimension) {
+              if (
+                !dimension ||
+                patch.offset ||
+                patch.dimension.scale !== dimension.scale ||
+                patch.dimension.rotation !== dimension.rotation
+              )
+                throw new Error("Ungültige Änderung der Bemassung.");
+              dimension = patch.dimension;
+            }
+            if (dimension && patch.contents !== undefined)
+              throw new Error("Die Masszahl wird automatisch berechnet.");
             if (patch.contents !== undefined) {
               if (patch.contents.length > 10000)
                 throw new Error("Text ist zu lang.");
@@ -772,15 +844,17 @@ export class AnnotationEditor {
                 throw new Error("Automatische Größe gilt nur für Textfelder.");
               markAutoFreeText(a, patch.autoSize);
             }
-            if (patch.offset) move(a, item, patch.offset);
-            updateAnnotation(
-              a,
-              this.doc,
-              p,
-              patch.contents !== undefined ||
-                patch.fontSize !== undefined ||
-                patch.autoSize === true,
-            );
+            if (patch.offset) dimension = move(a, item, patch.offset);
+            if (dimension) writeDimension(this.doc, p, a, dimension);
+            else
+              updateAnnotation(
+                a,
+                this.doc,
+                p,
+                patch.contents !== undefined ||
+                  patch.fontSize !== undefined ||
+                  patch.autoSize === true,
+              );
           }
         }
         this.doc.endOperation();
@@ -789,7 +863,9 @@ export class AnnotationEditor {
           beforePosition,
           Array.isArray(id)
             ? [...id]
-            : (c.action === "create" || c.action === "create-image") &&
+            : (c.action === "create" ||
+                  c.action === "create-image" ||
+                  c.action === "create-dimension") &&
                 id !== null
               ? [id]
               : [],

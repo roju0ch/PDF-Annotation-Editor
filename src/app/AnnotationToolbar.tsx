@@ -1,3 +1,5 @@
+import { DimensionFormat, DimensionSettings } from "./DimensionTools";
+import { scaleLabel } from "../core/annotations/dimension";
 import type { AnnotationControls, Tool } from "./useAnnotations";
 import { annotationLabels, type Annotation } from "../core/annotations/model";
 import { MenuHeading, ToolButton } from "./CompactMenu";
@@ -6,6 +8,7 @@ export const toolNames: Record<Tool, string> = {
   pdfText: "Text auswählen",
   select: "Auswählen / Verschieben",
   marquee: "Bereich auswählen",
+  dimension: "Bemassung",
   Ink: "Freihand",
   Text: "Notiz",
   FreeText: "Textfeld",
@@ -25,7 +28,7 @@ export function DirectTools({
     document
       .querySelectorAll<HTMLElement>(".compact-menu:popover-open")
       .forEach((menu) => menu.hidePopover());
-    if (tool === "pdfText") e.setSelected(null);
+    if (tool === "pdfText" || tool === "dimension") e.setSelected(null);
     e.setTool(tool);
   };
   return (
@@ -93,6 +96,13 @@ export function DirectTools({
         onClick={e.chooseImage}
       />
       <ToolButton
+        icon="dimension"
+        label={toolNames.dimension}
+        pressed={e.tool === "dimension"}
+        disabled={blocked}
+        onClick={() => choose("dimension")}
+      />
+      <ToolButton
         icon="eraser"
         label={toolNames.erase}
         pressed={e.tool === "erase"}
@@ -146,7 +156,17 @@ export function AnnotationToolbar({
       <MenuHeading target="tools-menu">
         {toolNames[e.tool]} · Eigenschaften
       </MenuHeading>
-      {(e.tool === "Ink" || e.tool === "Text" || e.tool === "FreeText") && (
+      {e.tool === "dimension" && (
+        <DimensionSettings
+          key={e.pageScale}
+          editor={e}
+          disabled={blocked || !e.pageScale}
+        />
+      )}
+      {(e.tool === "dimension" ||
+        e.tool === "Ink" ||
+        e.tool === "Text" ||
+        e.tool === "FreeText") && (
         <label>
           Farbe{" "}
           <input
@@ -274,6 +294,7 @@ export function AnnotationToolbar({
 }
 function Properties({ item, e }: { item: Annotation; e: AnnotationControls }) {
   const originalBackground = item.backgroundColor ?? null;
+  const [dimension, setDimension] = useState(item.dimension);
   const [contents, setContents] = useState(item.contents),
     [color, setColor] = useState(item.color),
     [width, setWidth] = useState(item.width),
@@ -288,6 +309,7 @@ function Properties({ item, e }: { item: Annotation; e: AnnotationControls }) {
       onSubmit={(ev) => {
         ev.preventDefault();
         const patch = {
+          ...(dimension !== item.dimension ? { dimension } : {}),
           ...(contents !== item.contents ? { contents } : {}),
           ...(color !== item.color ? { color } : {}),
           ...(item.type === "Ink" && width !== item.width ? { width } : {}),
@@ -302,23 +324,47 @@ function Properties({ item, e }: { item: Annotation; e: AnnotationControls }) {
         void e.edit({ action: "update", page: item.page, id: item.id, patch });
       }}
     >
-      <strong>{annotationLabels[item.type] ?? item.type}</strong>
+      <strong>
+        {dimension ? "Bemassung" : (annotationLabels[item.type] ?? item.type)}
+      </strong>
       {!item.editable && (
         <p>Dieses Objekt bleibt erhalten und ist nicht bearbeitbar.</p>
       )}
-      <label>
-        Inhalt
-        <textarea
-          aria-label="Annotationsinhalt"
-          disabled={!item.editable || e.busy}
-          maxLength={10000}
-          value={contents}
-          onChange={(ev) => {
-            setContents(ev.target.value);
-            e.setFormDirty(true);
-          }}
-        />
-      </label>
+      {dimension ? (
+        <>
+          <span>
+            {item.contents} · {scaleLabel(dimension.scale)}
+          </span>
+          <p className="small">
+            Die runden Griffe ändern die Messpunkte. Der mittlere Griff versetzt
+            die Masslinie. An der Linie ziehen verschiebt die ganze Bemassung.
+          </p>
+          {item.editable && (
+            <DimensionFormat
+              {...dimension}
+              disabled={e.busy}
+              change={(unit, swiss) => {
+                setDimension({ ...dimension, unit, swiss });
+                e.setFormDirty(true);
+              }}
+            />
+          )}
+        </>
+      ) : (
+        <label>
+          Inhalt
+          <textarea
+            aria-label="Annotationsinhalt"
+            disabled={!item.editable || e.busy}
+            maxLength={10000}
+            value={contents}
+            onChange={(ev) => {
+              setContents(ev.target.value);
+              e.setFormDirty(true);
+            }}
+          />
+        </label>
+      )}
       {item.editable && (
         <>
           {item.type !== "Stamp" && (
@@ -420,6 +466,7 @@ function Properties({ item, e }: { item: Annotation; e: AnnotationControls }) {
               type="button"
               disabled={e.busy || !e.formDirty}
               onClick={() => {
+                setDimension(item.dimension);
                 setContents(item.contents);
                 setColor(item.color);
                 setWidth(item.width);
@@ -493,7 +540,7 @@ export function AnnotationPanel({
                 e.setTool("select");
               }}
             >
-              {annotationLabels[a.type] ?? a.type}
+              {a.dimension ? "Bemassung" : (annotationLabels[a.type] ?? a.type)}
               {a.editable ? "" : " · geschützt"}
               <span>{a.contents || "Ohne Text"}</span>
             </button>
