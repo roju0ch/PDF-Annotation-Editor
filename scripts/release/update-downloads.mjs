@@ -54,21 +54,18 @@ export async function checkDownload(asset) {
 
 export async function updateDownloads({
   readme,
-  pending,
   repository,
   releases,
   verify = checkDownload,
 }) {
   const current = section(readme);
-  const previous = pending ? section(pending).version : undefined;
   // A delayed tag run must also see releases newer than its own tag.
   const sorted = releases.toSorted((a, b) => compare(b.tag_name, a.tag_name));
   for (const release of sorted) {
     const assets = publishedAssets(repository, release);
     if (!assets) continue;
     const version = release.tag_name.slice(1);
-    if ([current.version, previous].some((v) => v && compare(v, version) > 0))
-      return readme;
+    if (current.version && compare(current.version, version) > 0) return readme;
 
     const rows = [
       `<!-- release-version: ${version} -->`,
@@ -120,10 +117,8 @@ if (
       `Published inventory for ${tag} is unavailable. Retry the downloads job.`,
     );
   const readme = readFileSync("README.md", "utf8");
-  const pending = process.argv[2] && readFileSync(process.argv[2], "utf8");
   const updated = await updateDownloads({
     readme,
-    pending,
     repository,
     releases,
   });
