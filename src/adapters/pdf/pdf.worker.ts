@@ -100,6 +100,7 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
       self.postMessage({
         id: r.id,
         annotations: editor.list(r.page),
+        pageScale: editor.scale(r.page),
         editor: editor.state(),
       } satisfies Reply);
     } else if (r.type === "copy") {

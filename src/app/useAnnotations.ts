@@ -1,4 +1,14 @@
 import {
+  calibrate,
+  dimensionGeometry,
+  dimensionHandles,
+  dragDimension,
+  placeLine,
+  userUnit,
+  type DimensionStyle,
+  type Dimension,
+} from "../core/annotations/dimension";
+import {
   connectAnnotationClipboard,
   type AnnotationStore,
 } from "../adapters/platform/annotationClipboard";
@@ -55,11 +65,20 @@ import type {
   PdfRect,
 } from "../core/annotations/model";
 export type Tool =
-  "pdfText" | "select" | "marquee" | "Ink" | "Text" | "FreeText" | "erase";
+  | "pdfText"
+  | "select"
+  | "marquee"
+  | "dimension"
+  | "Ink"
+  | "Text"
+  | "FreeText"
+  | "erase";
 type SaveOptions = { fileName?: string; replaceOriginal?: boolean };
 export type Draft = {
   page: number;
   points: Point[];
+  /** For multi-click dimensions, points are fixed and the cursor is tentative. */
+  cursor?: Point;
   kind: Exclude<Tool, "pdfText"> | "resize";
   corner?: number;
   ids?: number[];
@@ -152,6 +171,22 @@ export function useAnnotations(
     [text, setText] = useState(""),
     [radius, setRadius] = useState(12),
     [formDirty, setFormDirty] = useState(false);
+  const [dimensionStyle, setDimensionStyle] = useState<DimensionStyle>({
+    direction: "parallel",
+    unit: "m",
+    swiss: false,
+  });
+  const [referenceMM, setReferenceMM] = useState<number | null>(null);
+  const [scaleInfo, setScaleInfo] = useState<{
+    pageId: number;
+    revision: number;
+    value: number;
+  } | null>(null);
+  const pageId = layout.pages[layout.page]?.id;
+  const pageScale =
+    scaleInfo?.pageId === pageId && scaleInfo?.revision === state.revision
+      ? scaleInfo.value
+      : null;
   const [freeTextStyle, setFreeTextStyle] = useState(readFreeTextStyle);
   const [freeTextDraft, setFreeTextDraft] = useState<FreeTextDraft | null>(
     null,
@@ -295,7 +330,14 @@ export function useAnnotations(
     draftRef.current = d;
     setDraft(d);
   }, []);
+  useLayoutEffect(() => {
+    setReferenceMM(null);
+    if (tool === "dimension") setNotice("");
+    if (draftRef.current?.kind === "dimension") showDraft(null);
+  }, [pageId, tool, showDraft]);
   const reset = useCallback((next: EditorState = empty) => {
+    setReferenceMM(null);
+    setScaleInfo(null);
     epoch.current++;
     contextRef.current = null;
     imageDestination.current = null;
@@ -336,6 +378,11 @@ export function useAnnotations(
     c.request({ type: "list", page: layout.page })
       .then((r) => {
         if (!cancelled) {
+          setScaleInfo({
+            pageId: layout.pages[layout.page].id,
+            revision: r.editor!.revision,
+            value: r.pageScale!,
+          });
           setItems(r.annotations!);
           setSelection((ids) =>
             ids.filter((id) => r.annotations!.some((a) => a.id === id)),
@@ -373,6 +420,7 @@ export function useAnnotations(
         if (token !== epoch.current) return;
         setState(r.editor!);
         if (r.pages) {
+          setReferenceMM(null);
           setPendingInk([]);
           setItems([]);
           setSelection([]);
@@ -382,6 +430,7 @@ export function useAnnotations(
           onPagesChange(r.pages, r.focusPage);
         } else if (
           command.action === "create" ||
+          command.action === "create-dimension" ||
           command.action === "create-image"
         )
           setSelection([]);
@@ -514,6 +563,10 @@ export function useAnnotations(
     async (options?: SaveOptions) => {
       const c = client.current;
       if (!c || lock.current || current.current.state.readOnly) return;
+      if (draftRef.current?.kind === "dimension") {
+        onError("Bitte die Bemassung zuerst platzieren oder abbrechen.");
+        return;
+      }
       if (freeTextRef.current) {
         onError("Bitte den Textkommentar zuerst bestätigen oder abbrechen.");
         return;
@@ -1283,6 +1336,67 @@ export function useAnnotations(
           ]),
       );
   }
+  function pendingDimension(d: Draft): Dimension | null {
+    if (d.kind === "resize" && d.annotation?.dimension)
+      return dragDimension(
+        d.annotation.dimension,
+        d.corner!,
+        resizeDrag(d).offset,
+      );
+    if (
+      d.kind !== "dimension" ||
+      !d.points.length ||
+      referenceMM !== null ||
+      !pageScale
+    )
+      return null;
+    const info = layout.pages[d.page];
+    if (!info) return null;
+    const dimension = {
+      ...dimensionStyle,
+      start: d.points[0],
+      end: d.points[1] ?? d.cursor!,
+      rotation: info.rotation,
+      userUnit: userUnit(info.pdfToPage),
+      scale: pageScale,
+      offset: 0,
+    };
+    return d.points.length === 2 ? placeLine(dimension, d.cursor!) : dimension;
+  }
+  function confirmDimension(d: Draft) {
+    const point = d.cursor!;
+    if (!d.points.length) {
+      showDraft({ ...d, points: [point] });
+      return;
+    }
+    if (referenceMM !== null) {
+      try {
+        const scale = calibrate(
+          d.points[0],
+          point,
+          referenceMM,
+          userUnit(layout.pages[d.page].pdfToPage),
+        );
+        setReferenceMM(null);
+        void edit({ action: "set-scale", page: d.page, scale });
+      } catch {
+        setNotice("Ungültige Referenzstrecke. Zweiten Punkt neu setzen.");
+        showDraft(d);
+      }
+      return;
+    }
+    const dimension = pendingDimension(d);
+    if (!dimension || !(dimensionGeometry(dimension).mm > 0)) {
+      setNotice("Die Messstrecke muss länger als null sein.");
+      showDraft(d);
+      return;
+    }
+    setNotice("");
+    if (d.points.length === 1)
+      showDraft({ ...d, points: [d.points[0], point] });
+    else
+      void edit({ action: "create-dimension", page: d.page, dimension, color });
+  }
   function begin(p: Point, touchSelect?: "tap" | "drag" | "probe-drag") {
     const cur = current.current;
     if (
@@ -1300,6 +1414,15 @@ export function useAnnotations(
       locate(p) ?? (canStartOutside ? locate(p, cur.layout.page, false) : null);
     // Editing applies to the active page; navigation and other visible pages remain unaffected.
     if (!at || at.page !== cur.layout.page) return false;
+    if (cur.tool === "dimension") {
+      if (!pageScale) return false;
+      const prev = draftRef.current;
+      const points =
+        prev?.kind === "dimension" && prev.page === at.page ? prev.points : [];
+      setNotice("");
+      showDraft({ page: at.page, points, kind: "dimension", cursor: at.point });
+      return true;
+    }
     if (cur.tool === "marquee") {
       showDraft({ page: at.page, points: [at.point], kind: "marquee" });
       return true;
@@ -1311,14 +1434,17 @@ export function useAnnotations(
               (a) =>
                 a.id === cur.selection[0] &&
                 a.page === at.page &&
-                (a.type === "Stamp" || a.type === "FreeText") &&
+                (a.type === "Stamp" || a.type === "FreeText" || a.dimension) &&
                 a.editable,
             )
           : undefined;
       if (resizable) {
         const matrix = cur.layout.pages[at.page].pdfToPage;
         const pointer = transform(at.point, matrix);
-        const distances = rectCorners(resizable.rect).map((p) => {
+        const handles = resizable.dimension
+          ? dimensionHandles(resizable.dimension)
+          : rectCorners(resizable.rect);
+        const distances = handles.map((p) => {
           const q = transform(p, matrix);
           return (
             Math.hypot(q.x - pointer.x, q.y - pointer.y) * cur.layout.view.scale
@@ -1385,7 +1511,10 @@ export function useAnnotations(
       d.kind !== "select" && d.kind !== "marquee" && d.kind !== "resize",
     );
     if (!at) return;
-    if (d.kind === "Ink") {
+    if (d.kind === "dimension") {
+      if (at.point.x !== d.cursor?.x || at.point.y !== d.cursor?.y)
+        showDraft({ ...d, cursor: at.point });
+    } else if (d.kind === "Ink") {
       const last = d.points.at(-1)!;
       if (
         d.points.length < 20000 &&
@@ -1421,10 +1550,19 @@ export function useAnnotations(
     [client],
   );
   function finish(pointer?: Point) {
-    if (pointer && draftRef.current?.kind === "resize") move(pointer);
+    if (
+      pointer &&
+      (draftRef.current?.kind === "resize" ||
+        draftRef.current?.kind === "dimension")
+    )
+      move(pointer);
     const d = draftRef.current;
     showDraft(null);
     if (!d) return;
+    if (d.kind === "dimension") {
+      confirmDimension(d);
+      return;
+    }
     const cur = current.current,
       start = d.points[0],
       end = d.points.at(-1)!;
@@ -1451,6 +1589,13 @@ export function useAnnotations(
     if (d.kind === "resize") {
       if (dragged) {
         const target = { page: d.page, id: d.annotation!.id };
+        const dimension = pendingDimension(d);
+        if (dimension) {
+          if (dimensionGeometry(dimension).mm > 0)
+            void edit({ ...target, action: "update", patch: { dimension } });
+          else setNotice("Die Messstrecke muss länger als null sein.");
+          return;
+        }
         void edit(
           d.annotation!.type === "FreeText"
             ? { ...target, action: "resize-free-text", drag: resizeDrag(d) }
@@ -1552,6 +1697,20 @@ export function useAnnotations(
     });
   }
   return {
+    pageScale,
+    dimensionStyle,
+    setDimensionStyle,
+    referenceMM,
+    dimensionPreview: draft ? pendingDimension(draft) : null,
+    calibrateScale: (value: number) => {
+      showDraft(null);
+      setNotice("");
+      setReferenceMM(value);
+    },
+    changeScale: (scale: number) => {
+      setReferenceMM(null);
+      return edit({ action: "set-scale", page: layout.page, scale });
+    },
     locatePagePoint,
     editContext,
     canEditContext:
@@ -1626,11 +1785,18 @@ export function useAnnotations(
       closeContext,
       hover: (p: Point | null) => {
         lastPointer.current = p;
+        if (p && draftRef.current?.kind === "dimension") move(p);
       },
       begin,
       move,
       finish,
-      cancel: () => showDraft(null),
+      cancel: () => {
+        showDraft(null);
+        setReferenceMM(null);
+      },
+      navigate: () => {
+        if (draftRef.current?.kind !== "dimension") showDraft(null);
+      },
       active: () => draftRef.current !== null,
     },
   };

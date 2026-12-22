@@ -1,3 +1,4 @@
+import { dimensionGeometry } from "./dimension";
 import type { Point } from "../viewport";
 import type { Annotation, PdfRect } from "./model";
 
@@ -71,6 +72,20 @@ function segmentTouches(a: Point, b: Point, r: PdfRect, radius: number) {
   );
 }
 export function touchesAnnotation(a: Annotation, rect: PdfRect): boolean {
+  if (a.dimension) {
+    if (!overlaps(a.rect, rect)) return false;
+    const { segments, label } = dimensionGeometry(a.dimension);
+    if (segments.some(([p, q]) => segmentTouches(p, q, rect, a.width / 2)))
+      return true;
+    // The caption is a rotated rectangle. Check its edges and full containment.
+    return (
+      label.some((p, i) => segmentTouches(p, label[(i + 1) % 4], rect, 0)) ||
+      label.every((p, i) => {
+        const q = label[(i + 1) % 4];
+        return (q.x - p.x) * (rect[1] - p.y) >= (q.y - p.y) * (rect[0] - p.x);
+      })
+    );
+  }
   if (a.type !== "Ink" || !a.ink) return overlaps(a.rect, rect);
   return a.ink.some((path) =>
     path.some((p, i) =>

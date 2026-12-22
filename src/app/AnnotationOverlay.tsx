@@ -1,3 +1,5 @@
+import { DimensionOverlay } from "./DimensionOverlay";
+import { dimensionGeometry } from "../core/annotations/dimension";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { rectCorners } from "../core/annotations/image";
 import {
@@ -109,9 +111,11 @@ export function AnnotationOverlay({
   );
   const resized =
     d?.kind === "resize"
-      ? d.annotation!.type === "FreeText"
-        ? (textFrame?.rect ?? d.annotation!.rect)
-        : resizedImageRect(d)
+      ? d.annotation!.dimension && e.dimensionPreview
+        ? dimensionGeometry(e.dimensionPreview).rect
+        : d.annotation!.type === "FreeText"
+          ? (textFrame?.rect ?? d.annotation!.rect)
+          : resizedImageRect(d)
       : null;
   const offset =
     d?.kind === "select"
@@ -215,6 +219,23 @@ export function AnnotationOverlay({
             />
           );
         })}
+      {(d?.kind === "dimension" ||
+        (e.tool === "select" &&
+          selectedItems.length === 1 &&
+          selectedItems[0].editable &&
+          selectedItems[0].dimension)) && (
+        <DimensionOverlay
+          draft={d}
+          preview={d ? e.dimensionPreview : null}
+          selected={
+            e.tool === "select" ? selectedItems[0]?.dimension : undefined
+          }
+          display={display}
+          scale={scale}
+          color={d?.annotation?.color ?? e.color}
+          offset={offset}
+        />
+      )}
       {marquee && (
         <rect
           data-testid="selection-marquee"

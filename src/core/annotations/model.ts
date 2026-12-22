@@ -1,3 +1,4 @@
+import type { Dimension } from "./dimension";
 import type { Point } from "../viewport";
 /** Coordinates are unrotated PDF user-space points, not CSS or MuPDF page space. */
 export type PdfRect = [number, number, number, number];
@@ -19,12 +20,14 @@ export type Annotation = {
   autoSize?: boolean;
   /** User-selected minimum height along the text's vertical axis, in page points. */
   preferredHeight?: number;
+  dimension?: Dimension;
   ink?: Point[][];
 };
 export type FreeTextDrag = { corner: number; offset: Point };
 /** In-memory native PDF snapshot; never written to the system clipboard. */
 export type AnnotationClipboard = Uint8Array<ArrayBuffer>;
 export type AnnotationPatch = {
+  dimension?: Dimension;
   contents?: string;
   color?: string;
   width?: number;
@@ -46,6 +49,13 @@ export type PageCommand =
     };
 export type AnnotationCommand =
   | PageCommand
+  | { action: "set-scale"; page: number; scale: number }
+  | {
+      action: "create-dimension";
+      page: number;
+      dimension: Dimension;
+      color: string;
+    }
   | { action: "ocr"; page: number; words: OcrWord[] }
   | {
       action: "create-image";
