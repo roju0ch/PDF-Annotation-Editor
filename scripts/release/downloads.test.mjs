@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { URL, fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { listReleases } from "./inventory.mjs";
 import { checkDownload, updateDownloads } from "./update-downloads.mjs";
