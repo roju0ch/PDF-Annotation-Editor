@@ -1,5 +1,6 @@
 import {
   calibrate,
+  dimensionChain,
   dimensionGeometry,
   dimensionHandles,
   dragDimension,
@@ -79,6 +80,7 @@ export type Draft = {
   points: Point[];
   /** For multi-click dimensions, points are fixed and the cursor is tentative. */
   cursor?: Point;
+  chainPhase?: "points" | "offset";
   kind: Exclude<Tool, "pdfText"> | "resize";
   corner?: number;
   ids?: number[];
@@ -176,6 +178,9 @@ export function useAnnotations(
     unit: "m",
     swiss: false,
   });
+  const [dimensionMode, setDimensionMode] = useState<"single" | "chain">(
+    "single",
+  );
   const [referenceMM, setReferenceMM] = useState<number | null>(null);
   const [scaleInfo, setScaleInfo] = useState<{
     pageId: number;
@@ -330,6 +335,30 @@ export function useAnnotations(
     draftRef.current = d;
     setDraft(d);
   }, []);
+  const undoChainPoint = useCallback(() => {
+    const d = draftRef.current;
+    if (!d?.chainPhase) return;
+    const points = d.chainPhase === "offset" ? d.points : d.points.slice(0, -1);
+    setNotice("");
+    showDraft(
+      points.length
+        ? { ...d, points, chainPhase: "points", cursor: undefined }
+        : null,
+    );
+  }, [showDraft]);
+  function finishChain() {
+    const d = draftRef.current;
+    if (d?.chainPhase !== "points") return;
+    if (d.points.length < 2) {
+      setNotice("Mindestens zwei Punkte setzen.");
+      return;
+    }
+    setNotice("");
+    const cursor = lastPointer.current
+      ? locate(lastPointer.current, d.page)?.point
+      : undefined;
+    showDraft({ ...d, chainPhase: "offset", cursor });
+  }
   useLayoutEffect(() => {
     setReferenceMM(null);
     if (tool === "dimension") setNotice("");
@@ -407,6 +436,13 @@ export function useAnnotations(
         (current.current.formDirty && command.action !== "update")
       )
         return;
+      if (draftRef.current?.chainPhase) {
+        if (command.action === "undo") {
+          undoChainPoint();
+          return;
+        }
+        if (command.action === "redo") return;
+      }
       const token = epoch.current;
       editError.current = null;
       if (draftRef.current) showDraft(null);
@@ -431,6 +467,7 @@ export function useAnnotations(
         } else if (
           command.action === "create" ||
           command.action === "create-dimension" ||
+          command.action === "create-dimension-chain" ||
           command.action === "create-image"
         )
           setSelection([]);
@@ -459,7 +496,7 @@ export function useAnnotations(
         }
       }
     },
-    [client, invalidate, onError, onPagesChange, showDraft],
+    [client, invalidate, onError, onPagesChange, showDraft, undoChainPoint],
   );
   async function insertPdf(file: File, at: number) {
     if (
@@ -704,6 +741,7 @@ export function useAnnotations(
           ))
       )
         return false;
+      if (draftRef.current?.chainPhase) setNotice("");
       showDraft(null);
       if (current.current.tool === "select") setSelection([]);
       setTool("select");
@@ -1336,32 +1374,43 @@ export function useAnnotations(
           ]),
       );
   }
-  function pendingDimension(d: Draft): Dimension | null {
-    if (d.kind === "resize" && d.annotation?.dimension)
-      return dragDimension(
-        d.annotation.dimension,
-        d.corner!,
-        resizeDrag(d).offset,
-      );
-    if (
-      d.kind !== "dimension" ||
-      !d.points.length ||
-      referenceMM !== null ||
-      !pageScale
-    )
-      return null;
-    const info = layout.pages[d.page];
-    if (!info) return null;
-    const dimension = {
+  function dimensionSettings(page: number) {
+    const info = layout.pages[page];
+    if (!info || !pageScale) return null;
+    return {
       ...dimensionStyle,
-      start: d.points[0],
-      end: d.points[1] ?? d.cursor!,
       rotation: info.rotation,
       userUnit: userUnit(info.pdfToPage),
       scale: pageScale,
+    };
+  }
+  function pendingDimensions(d: Draft): Dimension[] {
+    if (d.kind === "resize" && d.annotation?.dimension)
+      return [
+        dragDimension(d.annotation.dimension, d.corner!, resizeDrag(d).offset),
+      ];
+    if (d.kind !== "dimension" || !d.points.length || referenceMM !== null)
+      return [];
+    const settings = dimensionSettings(d.page);
+    if (!settings) return [];
+    if (d.chainPhase === "offset")
+      return dimensionChain(d.points, settings, d.cursor);
+    if (d.chainPhase === "points") {
+      if (d.cursor) {
+        const tentative = dimensionChain([...d.points, d.cursor], settings);
+        if (tentative.length) return tentative;
+      }
+      return dimensionChain(d.points, settings);
+    }
+    const dimension = {
+      ...settings,
+      start: d.points[0],
+      end: d.points[1] ?? d.cursor!,
       offset: 0,
     };
-    return d.points.length === 2 ? placeLine(dimension, d.cursor!) : dimension;
+    return [
+      d.points.length === 2 ? placeLine(dimension, d.cursor!) : dimension,
+    ];
   }
   function confirmDimension(d: Draft) {
     const point = d.cursor!;
@@ -1385,7 +1434,30 @@ export function useAnnotations(
       }
       return;
     }
-    const dimension = pendingDimension(d);
+    if (d.chainPhase) {
+      const settings = dimensionSettings(d.page);
+      if (!settings) return;
+      if (d.chainPhase === "offset") {
+        void edit({
+          action: "create-dimension-chain",
+          page: d.page,
+          points: d.points,
+          placement: point,
+          settings,
+          color,
+        });
+        return;
+      }
+      const points = [...d.points, point];
+      if (!dimensionChain(points, settings).length) {
+        setNotice("Position bereits gesetzt.");
+        showDraft(d);
+      } else {
+        showDraft({ ...d, points, cursor: undefined });
+      }
+      return;
+    }
+    const [dimension] = pendingDimensions(d);
     if (!dimension || !(dimensionGeometry(dimension).mm > 0)) {
       setNotice("Die Messstrecke muss länger als null sein.");
       showDraft(d);
@@ -1417,10 +1489,20 @@ export function useAnnotations(
     if (cur.tool === "dimension") {
       if (!pageScale) return false;
       const prev = draftRef.current;
-      const points =
-        prev?.kind === "dimension" && prev.page === at.page ? prev.points : [];
       setNotice("");
-      showDraft({ page: at.page, points, kind: "dimension", cursor: at.point });
+      if (prev?.kind === "dimension" && prev.page === at.page)
+        showDraft({ ...prev, cursor: at.point });
+      else
+        showDraft({
+          page: at.page,
+          points: [],
+          kind: "dimension",
+          cursor: at.point,
+          chainPhase:
+            dimensionMode === "chain" && referenceMM === null
+              ? "points"
+              : undefined,
+        });
       return true;
     }
     if (cur.tool === "marquee") {
@@ -1589,7 +1671,7 @@ export function useAnnotations(
     if (d.kind === "resize") {
       if (dragged) {
         const target = { page: d.page, id: d.annotation!.id };
-        const dimension = pendingDimension(d);
+        const [dimension] = pendingDimensions(d);
         if (dimension) {
           if (dimensionGeometry(dimension).mm > 0)
             void edit({ ...target, action: "update", patch: { dimension } });
@@ -1700,8 +1782,12 @@ export function useAnnotations(
     pageScale,
     dimensionStyle,
     setDimensionStyle,
+    dimensionMode,
+    setDimensionMode,
+    undoChainPoint,
+    finishChain,
     referenceMM,
-    dimensionPreview: draft ? pendingDimension(draft) : null,
+    dimensionPreviews: draft ? pendingDimensions(draft) : [],
     calibrateScale: (value: number) => {
       showDraft(null);
       setNotice("");
@@ -1786,11 +1872,14 @@ export function useAnnotations(
       hover: (p: Point | null) => {
         lastPointer.current = p;
         if (p && draftRef.current?.kind === "dimension") move(p);
+        if (!p && draftRef.current?.chainPhase === "points")
+          showDraft({ ...draftRef.current, cursor: undefined });
       },
       begin,
       move,
       finish,
       cancel: () => {
+        if (draftRef.current?.chainPhase) setNotice("");
         showDraft(null);
         setReferenceMM(null);
       },

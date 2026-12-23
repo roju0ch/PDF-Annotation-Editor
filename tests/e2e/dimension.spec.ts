@@ -174,8 +174,152 @@ test("calibrates 5.40 m, previews half at zoom and edits native measurements ind
   await expect(dimensions(page)).toHaveCount(0);
 });
 
+async function calibrateChain(page: Page, direction: "parallel" | "vertical") {
+  await activate(page);
+  await menu(page, "tools");
+  await page.getByLabel("Modus", { exact: true }).selectOption("chain");
+  await page.getByLabel("Messrichtung").selectOption(direction);
+  await page.getByLabel("Referenzlänge").fill("5.40");
+  await page
+    .getByRole("button", { name: "Über zwei Punkte kalibrieren" })
+    .click();
+}
+
+const chainTitles = ["Bemassung1.20 m", "Bemassung1.80 m", "Bemassung2.40 m"];
+test("collects projected positions, ignores hover on Enter and commits the whole chain once after zoom", async ({
+  page,
+}) => {
+  await open(page);
+  await calibrateChain(page, "parallel");
+  const status = page.locator(".dimension-status");
+  const sheet = page.getByTestId("page-0");
+  const box = (await sheet.boundingBox())!;
+  const x = Math.round(box.x + 60),
+    y = Math.round(box.y + 310);
+  const pick = (dx: number, dy = 0) => page.mouse.click(x + dx, y + dy);
+  await pick(0);
+  await pick(432);
+  await expect(status).toContainText("Kette · Ersten Messpunkt");
+  const done = page.getByRole("button", { name: "Fertig", exact: true });
+  const preview = page.getByTestId("dimension-preview");
+  await pick(96);
+  await expect(done).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await expect(status).toContainText("Mindestens zwei");
+  await pick(240);
+  await pick(96, 35);
+  await expect(status).toContainText("bereits gesetzt");
+  await expect(preview).toHaveText(["1.80 m"]);
+  await pick(300);
+  await page.keyboard.press("Backspace");
+  await expect(preview).toHaveText(["1.80 m"]);
+  await pick(0, 30);
+  await page.mouse.move(x + 432, y - 20);
+  await expect(preview).toHaveText(["1.20 m", "1.80 m", "2.40 m"]);
+  await pick(432, -20);
+  await page.mouse.move(x + 315, y - 80);
+  await expect(preview).toHaveCount(4);
+  await page.keyboard.press("Enter");
+  await expect(status).toContainText("Gemeinsame Masslinie platzieren");
+  await expect(preview).toHaveCount(3);
+  await expect(dimensions(page)).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(status).toContainText("4 Punkte");
+  await page.keyboard.press("Enter");
+  await expect(status).toContainText("Gemeinsame Masslinie platzieren");
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -110);
+  await page.keyboard.up("Control");
+  await expect
+    .poll(async () => (await sheet.boundingBox())!.width)
+    .toBeGreaterThan(box.width * 1.1);
+  await expect(preview).toHaveText(["1.20 m", "1.80 m", "2.40 m"]);
+  await page.screenshot({ path: "artifacts/dimension-chain-preview.png" });
+  await pick(315, -80);
+  await expect(dimensions(page)).toHaveText(chainTitles);
+  await page.keyboard.press("Control+z");
+  await expect(dimensions(page)).toHaveCount(0);
+  await page.keyboard.press("Control+y");
+  await expect(dimensions(page)).toHaveText(chainTitles);
+  await menu(page, "tools");
+  await page.getByLabel("Massstab", { exact: true }).fill("50");
+  await page.locator(".scale-form button").click();
+  await expect(status).toContainText("1:50");
+  await expect(dimensions(page)).toHaveText(chainTitles);
+  await page.keyboard.press("Escape");
+  const path = "artifacts/dimension-chain-browser.pdf";
+  const download = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "PDF herunterladen", exact: true })
+    .click();
+  await (await download).saveAs(path);
+  await page.goto("about:blank");
+  await open(page, path);
+  await expect(dimensions(page)).toHaveText(chainTitles);
+  await menu(page, "annotations");
+  await dimensions(page).nth(1).click();
+  await closeMenu(page);
+  await drag(page, 1, 36, 15);
+  await expect(dimensions(page).nth(1)).not.toHaveText(chainTitles[1]);
+  await page.keyboard.press("Delete");
+  await expect(dimensions(page)).toHaveText([chainTitles[0], chainTitles[2]]);
+});
+
 test.describe("Touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("rejects duplicate vertical projections, removes the last pick and cancels before placement on a rotated page", async ({
+    page,
+  }) => {
+    await open(page);
+    await viewAction(page, "Nächste Seite");
+    await calibrateChain(page, "vertical");
+    const status = page.locator(".dimension-status");
+    const sheet = (await page.getByTestId("page-1").boundingBox())!;
+    const x = Math.round(sheet.x + 115),
+      y = Math.round(sheet.y + 365);
+    const tap = (dy: number, dx = 0) => page.touchscreen.tap(x + dx, y - dy);
+    await tap(0);
+    await tap(324);
+    await expect(status).toContainText("Kette · Ersten Messpunkt");
+    const done = page.getByRole("button", { name: "Fertig", exact: true });
+    await tap(0);
+    await tap(0, 25);
+    await expect(done).toBeDisabled();
+    await expect(status).toContainText("bereits gesetzt");
+    await tap(180);
+    await done.tap();
+    await page.getByRole("button", { name: "Bemassung abbrechen" }).tap();
+    await expect(dimensions(page)).toHaveCount(0);
+    await activate(page);
+    await tap(0);
+    await tap(180, 12);
+    await tap(324, -22);
+    await tap(96);
+    await page
+      .getByRole("button", { name: "Letzten Punkt zurücknehmen" })
+      .tap();
+    await tap(72, 15);
+    await expect(page.getByTestId("dimension-preview")).toHaveText([
+      "1.20 m",
+      "1.80 m",
+      "2.40 m",
+    ]);
+    await expect(status).toContainText("4 Punkte");
+    await page.screenshot({ path: "artifacts/dimension-chain-touch.png" });
+    await done.tap();
+    await expect(status).toContainText("Gemeinsame Masslinie platzieren");
+    await tap(130, -65);
+    await expect(dimensions(page)).toHaveText(chainTitles);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(done).toBeInViewport({ ratio: 1 });
+    expect(
+      await status.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          el.scrollHeight <= el.clientHeight,
+      ),
+    ).toBe(true);
+  });
   test("uses only the active page scale on a rotated sheet and accepts three taps", async ({
     page,
   }) => {

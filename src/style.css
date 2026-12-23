@@ -1228,11 +1228,22 @@ dialog[aria-label="Text manuell kopieren"] textarea {
   font-variant-numeric: tabular-nums;
 }
 .dimension-status button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
   min-width: 36px;
   padding: 0 8px;
   font-weight: 600;
   color: #176f65;
+}
+.dimension-status .finish-chain:not(:disabled) {
+  color: #fff;
+  background: #176f65;
+  border-color: #176f65;
+}
+.dimension-status .finish-chain:hover:not(:disabled) {
+  background: #12584f;
 }
 .dimension-status small {
   margin-left: auto;

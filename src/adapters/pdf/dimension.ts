@@ -44,6 +44,11 @@ function valid(d: Dimension) {
     ["mm", "cm", "m"].includes(d.unit) &&
     typeof d.swiss === "boolean" &&
     ["horizontal", "vertical", "parallel"].includes(d.direction) &&
+    (d.axis === undefined ||
+      (d.direction === "parallel" &&
+        Math.abs(Math.hypot(d.axis.x, d.axis.y) - 1) < 1e-10)) &&
+    (d.labelRow === undefined ||
+      (Number.isInteger(d.labelRow) && d.labelRow !== 0)) &&
     [d.start.x, d.start.y, d.end.x, d.end.y, d.offset].every(
       (n) => Number.isFinite(n) && Math.abs(n) <= 100000,
     )
@@ -57,9 +62,10 @@ export function readDimension(
 ): Dimension | undefined {
   const object = a.getObject();
   const data = object.get("PAEDimension");
+  if (!data.isDictionary()) return;
+  const version = data.get("V").asNumber();
   if (
-    !data.isDictionary() ||
-    data.get("V").asNumber() !== 1 ||
+    (version !== 1 && version !== 2) ||
     object.get("IT").asName() !== "LineDimension" ||
     !object.get("AP", "N").isStream() ||
     !data.get("Points").isArray() ||
@@ -80,12 +86,26 @@ export function readDimension(
     unit: data.get("Unit").asName() as Unit,
     swiss: data.get("Swiss").asBoolean(),
   };
+  if (version === 2) {
+    const axis = data.get("Axis");
+    const row = data.get("LabelRow");
+    if (!axis.isNull()) {
+      if (!axis.isArray() || axis.length !== 2) return;
+      d.axis = { x: decimal(axis.get(0)), y: decimal(axis.get(1)) };
+    }
+    if (!row.isNull()) {
+      if (!row.isInteger()) return;
+      d.labelRow = row.asNumber();
+    }
+    if (d.direction === "parallel" ? !d.axis : !d.labelRow) return;
+  }
   if (!valid(d)) return;
-  const { from, to, mm } = dimensionGeometry(d);
+  const { from, to, mm, rect } = dimensionGeometry(d);
   // A third-party editor may have moved /L without updating our witness points.
   const line = object.get("L");
   if (
     mm > 0 &&
+    rect.every((n) => Math.abs(n) <= 100000) &&
     line.length === 4 &&
     [from.x, from.y, to.x, to.y].every(
       (n, i) =>
@@ -126,7 +146,11 @@ export function writeDimension(
   object.put("L", [g.from.x, g.from.y, g.to.x, g.to.y]);
   object.put("Rect", g.rect);
   object.put("PAEDimension", {
-    V: 1,
+    V: d.axis || d.labelRow ? 2 : 1,
+    ...(d.axis
+      ? { Axis: [d.axis.x, d.axis.y].map((n) => doc.newString(String(n))) }
+      : {}),
+    ...(d.labelRow ? { LabelRow: d.labelRow } : {}),
     Points: [d.start.x, d.start.y, d.end.x, d.end.y].map((n) =>
       doc.newString(String(n)),
     ),
