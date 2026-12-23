@@ -77,6 +77,15 @@ export function AnnotationContextMenu({
     >
       {context.mode === "selection" ? (
         <>
+          {editor.removeAreaVertex && (
+            <button
+              role="menuitem"
+              disabled={editor.busy}
+              onClick={() => activate(editor.removeAreaVertex!)}
+            >
+              Eckpunkt entfernen
+            </button>
+          )}
           {editor.canEditContext && (
             <button
               role="menuitem"

@@ -1,3 +1,4 @@
+import { readArea, writeArea } from "./area";
 import {
   dimensionChain,
   rotateAxis,
@@ -292,6 +293,8 @@ export class AnnotationEditor {
           flags = a.getFlags();
         const dimension =
           type === "Line" ? readDimension(a, userUnit(matrix)) : undefined;
+        const area =
+          type === "Polygon" ? readArea(a, userUnit(matrix)) : undefined;
         const rect = mupdf.Rect.transform(
           supported(type) && a.getObject().isIndirect() && type !== "Ink"
             ? a.getRect()
@@ -300,7 +303,7 @@ export class AnnotationEditor {
         );
         const editable =
           !this.readOnly &&
-          (supported(type) || !!dimension) &&
+          (supported(type) || !!dimension || !!area) &&
           (type !== "Stamp" ||
             (a.getObject().get("IT").asName() === "StampImage" &&
               a.getObject().get("AP", "N").isStream())) &&
@@ -330,7 +333,8 @@ export class AnnotationEditor {
             type === "FreeText" ? a.getDefaultAppearance().color : a.getColor(),
           ),
           dimension,
-          width: type === "Ink" || dimension ? a.getBorderWidth() : 0,
+          area,
+          width: type === "Ink" || dimension || area ? a.getBorderWidth() : 0,
           fontSize: type === "FreeText" ? a.getDefaultAppearance().size : 14,
           ...(type === "FreeText"
             ? {
@@ -443,16 +447,23 @@ export class AnnotationEditor {
         a: mupdf.PDFAnnotation,
         item: Annotation,
         offset: Point,
+        reflow = false,
       ) => {
         checkPoint(offset);
         const { x, y } = offset;
+        if (item.area) {
+          return writeArea(this.doc, p, a, {
+            ...item.area,
+            offset: shift(item.area.offset ?? { x: 0, y: 0 }, offset),
+          });
+        }
         if (item.dimension) {
           const d = item.dimension;
-          return {
+          return writeDimension(this.doc, p, a, {
             ...d,
             start: shift(d.start, offset),
             end: shift(d.end, offset),
-          };
+          });
         }
         if (item.type === "Ink")
           a.setInkList(
@@ -467,6 +478,7 @@ export class AnnotationEditor {
           checkRect(rect);
           a.setRect(mupdf.Rect.transform(rect, matrix));
         }
+        updateAnnotation(a, this.doc, p, reflow);
       };
       const beforePosition = this.doc.getJournal().position;
       const hadRedo = this.doc.canRedo();
@@ -475,6 +487,12 @@ export class AnnotationEditor {
         if (c.action === "set-scale") {
           setPageScale(this.doc, p.getObject(), c.scale);
           id = null;
+        } else if (c.action === "create-area") {
+          const a = p.createAnnotation("Polygon");
+          a.setFlags(mupdf.PDFAnnotation.IS_PRINT);
+          a.setColor(rgb(c.color));
+          writeArea(this.doc, p, a, c.area);
+          id = a.getObject().asIndirect();
         } else if (
           c.action === "create-dimension" ||
           c.action === "create-dimension-chain"
@@ -615,6 +633,7 @@ export class AnnotationEditor {
               if (
                 !item.editable ||
                 (!supported(item.type) &&
+                  !(item.type === "Polygon" && item.area) &&
                   !(item.type === "Line" && item.dimension))
               )
                 throw new Error("Nicht unterstützter Zwischenablageinhalt.");
@@ -631,15 +650,41 @@ export class AnnotationEditor {
                 clip.objects.get(index).resolve(),
               );
               copied.forEach((value, key) => object.put(key, value));
-              if (item.dimension) {
-                const d = item.dimension;
+              if (item.dimension || item.area) {
+                const inv = inverse(matrix);
                 const remap = (point: Point) => {
                   const [x, y] = shifted(point);
-                  return transform({ x, y }, inverse(matrix));
+                  return transform({ x, y }, inv);
                 };
                 const rotationDelta =
                   p.getObject().getInheritable("Rotate").asNumber() -
                   clip.pageRotation;
+                if (item.area) {
+                  // Remap the anchor once. As on a normal move, keep placement
+                  // separate from the measured vertices to preserve precision.
+                  const area = item.area;
+                  const unit = userUnit(matrix);
+                  const ratio = area.userUnit / unit;
+                  const orient = (v: Point) =>
+                    rotateAxis(
+                      { x: v.x * ratio, y: v.y * ratio },
+                      rotationDelta,
+                    );
+                  const points = area.points.map(orient);
+                  const anchor = area.offset
+                    ? shift(area.points[0], area.offset)
+                    : area.points[0];
+                  writeArea(this.doc, p, a, {
+                    points,
+                    offset: shift(remap(anchor), points[0], -1),
+                    ...(area.label && { label: orient(area.label) }),
+                    scale: area.scale,
+                    userUnit: unit,
+                    rotation: area.rotation + rotationDelta,
+                  });
+                  return object.asIndirect();
+                }
+                const d = item.dimension!;
                 writeDimension(this.doc, p, a, {
                   ...d,
                   start: remap(d.start),
@@ -747,9 +792,7 @@ export class AnnotationEditor {
               throw new Error(
                 "Die Auswahl enthält eine nicht bearbeitbare Annotation.",
               );
-            const dimension = move(a, item, c.offset);
-            if (dimension) writeDimension(this.doc, p, a, dimension);
-            else updateAnnotation(a, this.doc, p);
+            move(a, item, c.offset);
           }
           id = null;
         } else {
@@ -805,7 +848,16 @@ export class AnnotationEditor {
                 throw new Error("Ungültige Änderung der Bemassung.");
               dimension = patch.dimension;
             }
-            if (dimension && patch.contents !== undefined)
+            if (
+              patch.area &&
+              (!item.area ||
+                patch.offset ||
+                patch.area.scale !== item.area.scale ||
+                patch.area.rotation !== item.area.rotation)
+            )
+              throw new Error("Ungültige Änderung der Fläche.");
+            const area = patch.area ?? item.area;
+            if ((dimension || area) && patch.contents !== undefined)
               throw new Error("Die Masszahl wird automatisch berechnet.");
             if (patch.contents !== undefined) {
               if (patch.contents.length > 10000)
@@ -867,17 +919,14 @@ export class AnnotationEditor {
                 throw new Error("Automatische Größe gilt nur für Textfelder.");
               markAutoFreeText(a, patch.autoSize);
             }
-            if (patch.offset) dimension = move(a, item, patch.offset);
-            if (dimension) writeDimension(this.doc, p, a, dimension);
-            else
-              updateAnnotation(
-                a,
-                this.doc,
-                p,
-                patch.contents !== undefined ||
-                  patch.fontSize !== undefined ||
-                  patch.autoSize === true,
-              );
+            const reflow =
+              patch.contents !== undefined ||
+              patch.fontSize !== undefined ||
+              patch.autoSize === true;
+            if (patch.offset) move(a, item, patch.offset, reflow);
+            else if (area) writeArea(this.doc, p, a, area);
+            else if (dimension) writeDimension(this.doc, p, a, dimension);
+            else updateAnnotation(a, this.doc, p, reflow);
           }
         }
         this.doc.endOperation();
@@ -888,6 +937,7 @@ export class AnnotationEditor {
             ? [...id]
             : (c.action === "create" ||
                   c.action === "create-image" ||
+                  c.action === "create-area" ||
                   c.action === "create-dimension") &&
                 id !== null
               ? [id]

@@ -40,7 +40,7 @@ export const shift = (p: Point, by: Point, factor = 1) => ({
   y: p.y + by.y * factor,
 });
 const normal = (v: Point) => ({ x: -v.y, y: v.x });
-const mmPerPoint = 25.4 / 72;
+export const mmPerPoint = 25.4 / 72;
 
 export function calibrate(
   a: Point,

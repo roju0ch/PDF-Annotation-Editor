@@ -1,4 +1,5 @@
 import { DimensionOverlay } from "./DimensionOverlay";
+import { AreaOverlay } from "./AreaOverlay";
 import { dimensionGeometry } from "../core/annotations/dimension";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { rectCorners } from "../core/annotations/image";
@@ -111,11 +112,13 @@ export function AnnotationOverlay({
   );
   const resized =
     d?.kind === "resize"
-      ? d.annotation!.dimension && e.dimensionPreviews[0]
-        ? dimensionGeometry(e.dimensionPreviews[0]).rect
-        : d.annotation!.type === "FreeText"
-          ? (textFrame?.rect ?? d.annotation!.rect)
-          : resizedImageRect(d)
+      ? d.areaHandle && e.areaPreview
+        ? e.areaPreview.geometry.rect
+        : d.annotation!.dimension && e.dimensionPreviews[0]
+          ? dimensionGeometry(e.dimensionPreviews[0]).rect
+          : d.annotation!.type === "FreeText"
+            ? (textFrame?.rect ?? d.annotation!.rect)
+            : resizedImageRect(d)
       : null;
   const offset =
     d?.kind === "select"
@@ -170,7 +173,7 @@ export function AnnotationOverlay({
               : a.rect,
             d?.kind === "select" && d.ids?.includes(a.id) ? offset : undefined,
           )}
-          fill="#13857912"
+          fill={a.area ? "none" : "#13857912"}
           stroke="#138579"
           strokeWidth={1.5 / scale}
           strokeDasharray={`${5 / scale} ${3 / scale}`}
@@ -219,7 +222,22 @@ export function AnnotationOverlay({
             />
           );
         })}
-      {(d?.kind === "dimension" ||
+      {(d?.measurePhase === "area" ||
+        (e.tool === "select" &&
+          selectedItems.length === 1 &&
+          selectedItems[0].editable &&
+          selectedItems[0].area)) && (
+        <AreaOverlay
+          preview={d ? e.areaPreview : null}
+          fixed={d?.measurePhase === "area" ? d.points : []}
+          selected={e.tool === "select" ? selectedItems[0]?.area : undefined}
+          display={display}
+          offset={offset}
+          color={selectedItems[0]?.color ?? e.color}
+          scale={scale}
+        />
+      )}
+      {((d?.kind === "dimension" && d.measurePhase !== "area") ||
         (e.tool === "select" &&
           selectedItems.length === 1 &&
           selectedItems[0].editable &&

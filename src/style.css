@@ -1259,6 +1259,10 @@ dialog[aria-label="Text manuell kopieren"] textarea {
 .dimension-status strong {
   color: #176f65;
 }
+.dimension-status .area-error {
+  color: #962d19;
+  font-weight: 600;
+}
 .dimension-status span {
   white-space: normal;
   line-height: 1.15;

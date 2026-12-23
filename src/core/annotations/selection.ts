@@ -1,3 +1,4 @@
+import { areaGeometry, insidePolygon } from "./area";
 import { dimensionGeometry } from "./dimension";
 import type { Point } from "../viewport";
 import type { Annotation, PdfRect } from "./model";
@@ -72,6 +73,16 @@ function segmentTouches(a: Point, b: Point, r: PdfRect, radius: number) {
   );
 }
 export function touchesAnnotation(a: Annotation, rect: PdfRect): boolean {
+  if (a.area) {
+    if (!overlaps(a.rect, rect)) return false;
+    const { points, label } = areaGeometry(a.area);
+    const touches = (path: Point[], radius: number) =>
+      insidePolygon(path, { x: rect[0], y: rect[1] }) ||
+      path.some((p, i) =>
+        segmentTouches(p, path[(i + 1) % path.length], rect, radius),
+      );
+    return touches(points, a.width / 2) || touches(label, 0);
+  }
   if (a.dimension) {
     if (!overlaps(a.rect, rect)) return false;
     const { segments, label } = dimensionGeometry(a.dimension);

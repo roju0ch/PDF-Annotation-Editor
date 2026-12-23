@@ -9,7 +9,7 @@ Die Werkzeugauswahl erfolgt ohne Dropdown direkt in der Hauptleiste, in dieser R
 | Haftnotiz | Notiz |
 | T im Rahmen | Textfeld |
 | Bild | PNG-/JPEG-Datei auswählen und als Bildannotation einfügen |
-| Masslinie | [Bemassung](DIMENSIONS.md) mit zwei Messpunkten und frei platzierbarer Masslinie |
+| Masslinie | [Bemassung](DIMENSIONS.md) als Einzelmass, Kette oder Fläche |
 | Radierer | Ink-Teilradierer (Klick) |
 | Gestricheltes Rechteck | Bereich auswählen |
 | T mit Textcursor | Vorhandenen PDF-Text auswählen und als Text kopieren |

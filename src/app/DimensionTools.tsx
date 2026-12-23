@@ -77,7 +77,7 @@ export function DimensionSettings({
   const scale = decimal(ratio);
   const referenceValid = mm > 0 && Number.isFinite(mm);
   const style = e.dimensionStyle;
-  const axisLocked = disabled || !!e.draft?.chainPhase;
+  const axisLocked = disabled || !!e.draft?.measurePhase;
   const close = () => document.getElementById("tools-menu")?.hidePopover();
   return (
     <>
@@ -88,13 +88,12 @@ export function DimensionSettings({
           value={e.dimensionMode}
           disabled={disabled || !!e.draft}
           onChange={(event) =>
-            e.setDimensionMode(
-              event.target.value === "chain" ? "chain" : "single",
-            )
+            e.setDimensionMode(event.target.value as typeof e.dimensionMode)
           }
         >
           <option value="single">Einzelmass</option>
           <option value="chain">Kette</option>
+          <option value="area">Fläche</option>
         </select>
       </label>
       <form
@@ -173,29 +172,40 @@ export function DimensionSettings({
         Der Massstab gilt für neue Bemassungen auf dieser Seite. Bereits
         gesetzte Masse bleiben erhalten.
       </p>
-      <label>
-        Messrichtung
-        <select
-          aria-label="Messrichtung"
-          value={style.direction}
-          disabled={axisLocked}
-          onChange={(event) =>
-            e.setDimensionStyle({
-              ...style,
-              direction: event.target.value as Direction,
-            })
-          }
-        >
-          <option value="parallel">Parallel zur Strecke</option>
-          <option value="horizontal">Horizontal</option>
-          <option value="vertical">Vertikal</option>
-        </select>
-      </label>
-      <DimensionFormat
-        {...style}
-        disabled={disabled}
-        change={(unit, swiss) => e.setDimensionStyle({ ...style, unit, swiss })}
-      />
+      {e.dimensionMode === "area" ? (
+        <p className="small">
+          Eckpunkte der Reihe nach setzen. Am Startpunkt oder mit „Fertig“
+          schliessen. Die Fläche wird in m² angezeigt.
+        </p>
+      ) : (
+        <>
+          <label>
+            Messrichtung
+            <select
+              aria-label="Messrichtung"
+              value={style.direction}
+              disabled={axisLocked}
+              onChange={(event) =>
+                e.setDimensionStyle({
+                  ...style,
+                  direction: event.target.value as Direction,
+                })
+              }
+            >
+              <option value="parallel">Parallel zur Strecke</option>
+              <option value="horizontal">Horizontal</option>
+              <option value="vertical">Vertikal</option>
+            </select>
+          </label>
+          <DimensionFormat
+            {...style}
+            disabled={disabled}
+            change={(unit, swiss) =>
+              e.setDimensionStyle({ ...style, unit, swiss })
+            }
+          />
+        </>
+      )}
     </>
   );
 }
@@ -203,7 +213,10 @@ export function DimensionSettings({
 export function DimensionStatus({ editor: e }: { editor: AnnotationControls }) {
   const count = e.draft?.points.length ?? 0;
   const chain = e.dimensionMode === "chain" && e.referenceMM === null;
-  const placing = e.draft?.chainPhase === "offset";
+  const area = e.dimensionMode === "area" && e.referenceMM === null;
+  const areaPreview = e.areaPreview;
+  const areaError = areaPreview?.error;
+  const placing = e.draft?.measurePhase === "offset";
   const preview =
     !chain &&
     e.dimensionPreviews[0] &&
@@ -211,6 +224,10 @@ export function DimensionStatus({ editor: e }: { editor: AnnotationControls }) {
   let hint: string;
   if (e.referenceMM !== null)
     hint = count ? "Referenzende setzen" : "Referenzanfang setzen";
+  else if (area)
+    hint = count
+      ? count + (count === 1 ? " Eckpunkt" : " Eckpunkte")
+      : "Ersten Eckpunkt setzen";
   else if (placing) hint = "Gemeinsame Masslinie platzieren";
   else if (count < 2)
     hint = count ? "Zweiten Messpunkt setzen" : "Ersten Messpunkt setzen";
@@ -224,25 +241,37 @@ export function DimensionStatus({ editor: e }: { editor: AnnotationControls }) {
       >
         {e.pageScale ? scaleLabel(e.pageScale) : "…"}
       </button>
-      <span className="dimension-mode">
-        {e.referenceMM === null
-          ? {
-              parallel: "Parallel",
-              horizontal: "Horizontal",
-              vertical: "Vertikal",
-            }[e.dimensionStyle.direction]
-          : "Kalibrierung"}
-        {" · "}
-        {e.referenceMM !== null
-          ? e.referenceMM / 1000 + " m"
-          : e.dimensionStyle.swiss
-            ? "Schweizer Schreibweise"
-            : e.dimensionStyle.unit}
-      </span>
+      {!area && (
+        <span className="dimension-mode">
+          {e.referenceMM === null
+            ? {
+                parallel: "Parallel",
+                horizontal: "Horizontal",
+                vertical: "Vertikal",
+              }[e.dimensionStyle.direction]
+            : "Kalibrierung"}
+          {" · "}
+          {e.referenceMM !== null
+            ? e.referenceMM / 1000 + " m"
+            : e.dimensionStyle.swiss
+              ? "Schweizer Schreibweise"
+              : e.dimensionStyle.unit}
+        </span>
+      )}
       {preview && preview.mm > 0 && <strong>{preview.text}</strong>}
-      <span role="status">
+      {areaPreview && !areaError && areaPreview.geometry.points.length >= 3 && (
+        <strong>{areaPreview.geometry.text}</strong>
+      )}
+      <span role="status" className={areaError ? "area-error" : undefined}>
+        {area && !areaError && !e.notice && "Fläche · "}
         {chain && "Kette · "}
-        {e.busy ? "Verarbeitung …" : e.notice || hint}
+        {e.busy ? "Verarbeitung …" : e.notice || areaError || hint}
+        {area && count >= 3 && !areaError && !e.notice && !e.busy && (
+          <span className="dimension-mode">
+            {" "}
+            · Am Startpunkt oder mit Enter schliessen
+          </span>
+        )}
         {chain && count >= 2 && !placing && !e.notice && !e.busy && (
           <span className="dimension-mode">
             {" "}
@@ -250,21 +279,21 @@ export function DimensionStatus({ editor: e }: { editor: AnnotationControls }) {
           </span>
         )}
       </span>
-      {chain && !placing && (
+      {(area || chain) && !placing && (
         <>
           <button
             aria-label="Letzten Punkt zurücknehmen"
             title="Letzten Punkt zurücknehmen (Rücktaste)"
             disabled={!count || e.busy}
-            onClick={e.undoChainPoint}
+            onClick={e.undoPoint}
           >
             <Icon name="undo" />
           </button>
           <button
             className="finish-chain"
             title="Punkterfassung abschliessen (Enter)"
-            disabled={count < 2 || e.busy}
-            onClick={e.finishChain}
+            disabled={count < (area ? 3 : 2) || e.busy}
+            onClick={e.finishPoints}
           >
             Fertig
           </button>
