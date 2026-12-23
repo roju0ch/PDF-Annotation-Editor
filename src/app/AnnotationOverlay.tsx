@@ -111,8 +111,8 @@ export function AnnotationOverlay({
   );
   const resized =
     d?.kind === "resize"
-      ? d.annotation!.dimension && e.dimensionPreview
-        ? dimensionGeometry(e.dimensionPreview).rect
+      ? d.annotation!.dimension && e.dimensionPreviews[0]
+        ? dimensionGeometry(e.dimensionPreviews[0]).rect
         : d.annotation!.type === "FreeText"
           ? (textFrame?.rect ?? d.annotation!.rect)
           : resizedImageRect(d)
@@ -226,7 +226,7 @@ export function AnnotationOverlay({
           selectedItems[0].dimension)) && (
         <DimensionOverlay
           draft={d}
-          preview={d ? e.dimensionPreview : null}
+          previews={d ? e.dimensionPreviews : []}
           selected={
             e.tool === "select" ? selectedItems[0]?.dimension : undefined
           }

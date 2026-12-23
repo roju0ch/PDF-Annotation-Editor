@@ -8,6 +8,7 @@ import {
   type Unit,
 } from "../core/annotations/dimension";
 import type { AnnotationControls } from "./useAnnotations";
+import { Icon } from "./CompactMenu";
 
 function decimal(value: string) {
   return /^(?:\d+([.,]\d*)?|[.,]\d+)$/.test(value.trim())
@@ -76,9 +77,26 @@ export function DimensionSettings({
   const scale = decimal(ratio);
   const referenceValid = mm > 0 && Number.isFinite(mm);
   const style = e.dimensionStyle;
+  const axisLocked = disabled || !!e.draft?.chainPhase;
   const close = () => document.getElementById("tools-menu")?.hidePopover();
   return (
     <>
+      <label>
+        Modus
+        <select
+          aria-label="Modus"
+          value={e.dimensionMode}
+          disabled={disabled || !!e.draft}
+          onChange={(event) =>
+            e.setDimensionMode(
+              event.target.value === "chain" ? "chain" : "single",
+            )
+          }
+        >
+          <option value="single">Einzelmass</option>
+          <option value="chain">Kette</option>
+        </select>
+      </label>
       <form
         className="scale-form"
         onSubmit={(event) => {
@@ -95,7 +113,7 @@ export function DimensionSettings({
             aria-label="Massstab"
             inputMode="decimal"
             list="scales"
-            disabled={disabled}
+            disabled={axisLocked}
             value={ratio}
             onChange={(event) => setRatio(event.target.value)}
           />
@@ -105,7 +123,7 @@ export function DimensionSettings({
             ))}
           </datalist>
         </label>
-        <button disabled={disabled || !validScale(scale)}>Übernehmen</button>
+        <button disabled={axisLocked || !validScale(scale)}>Übernehmen</button>
       </form>
       {!validScale(scale) && (
         <p className="small">
@@ -129,13 +147,13 @@ export function DimensionSettings({
               inputMode="decimal"
               placeholder="z. B. 5.40"
               value={length}
-              disabled={disabled}
+              disabled={axisLocked}
               onChange={(event) => setLength(event.target.value)}
             />
           </label>
           <select
             aria-label="Referenzeinheit"
-            disabled={disabled}
+            disabled={axisLocked}
             value={unit}
             onChange={(event) => setUnit(event.target.value as Unit)}
           >
@@ -147,7 +165,7 @@ export function DimensionSettings({
         {length && !referenceValid && (
           <p role="alert">Eine positive Referenzlänge eingeben.</p>
         )}
-        <button disabled={disabled || !referenceValid}>
+        <button disabled={axisLocked || !referenceValid}>
           Über zwei Punkte kalibrieren
         </button>
       </form>
@@ -160,7 +178,7 @@ export function DimensionSettings({
         <select
           aria-label="Messrichtung"
           value={style.direction}
-          disabled={disabled}
+          disabled={axisLocked}
           onChange={(event) =>
             e.setDimensionStyle({
               ...style,
@@ -184,17 +202,19 @@ export function DimensionSettings({
 
 export function DimensionStatus({ editor: e }: { editor: AnnotationControls }) {
   const count = e.draft?.points.length ?? 0;
-  const preview = e.dimensionPreview && dimensionGeometry(e.dimensionPreview);
-  const hint =
-    e.referenceMM !== null
-      ? count
-        ? "Referenzende setzen"
-        : "Referenzanfang setzen"
-      : [
-          "Ersten Messpunkt setzen",
-          "Zweiten Messpunkt setzen",
-          "Masslinie platzieren",
-        ][count];
+  const chain = e.dimensionMode === "chain" && e.referenceMM === null;
+  const placing = e.draft?.chainPhase === "offset";
+  const preview =
+    !chain &&
+    e.dimensionPreviews[0] &&
+    dimensionGeometry(e.dimensionPreviews[0]);
+  let hint: string;
+  if (e.referenceMM !== null)
+    hint = count ? "Referenzende setzen" : "Referenzanfang setzen";
+  else if (placing) hint = "Gemeinsame Masslinie platzieren";
+  else if (count < 2)
+    hint = count ? "Zweiten Messpunkt setzen" : "Ersten Messpunkt setzen";
+  else hint = chain ? count + " Punkte" : "Masslinie platzieren";
   return (
     <footer className="dimension-status">
       <button
@@ -220,7 +240,36 @@ export function DimensionStatus({ editor: e }: { editor: AnnotationControls }) {
             : e.dimensionStyle.unit}
       </span>
       {preview && preview.mm > 0 && <strong>{preview.text}</strong>}
-      <span role="status">{e.busy ? "Verarbeitung …" : e.notice || hint}</span>
+      <span role="status">
+        {chain && "Kette · "}
+        {e.busy ? "Verarbeitung …" : e.notice || hint}
+        {chain && count >= 2 && !placing && !e.notice && !e.busy && (
+          <span className="dimension-mode">
+            {" "}
+            · Weiteren Punkt setzen oder mit Enter abschliessen
+          </span>
+        )}
+      </span>
+      {chain && !placing && (
+        <>
+          <button
+            aria-label="Letzten Punkt zurücknehmen"
+            title="Letzten Punkt zurücknehmen (Rücktaste)"
+            disabled={!count || e.busy}
+            onClick={e.undoChainPoint}
+          >
+            <Icon name="undo" />
+          </button>
+          <button
+            className="finish-chain"
+            title="Punkterfassung abschliessen (Enter)"
+            disabled={count < 2 || e.busy}
+            onClick={e.finishChain}
+          >
+            Fertig
+          </button>
+        </>
+      )}
       {e.state.dirty && <small>Ungesicherte Änderungen</small>}
       <button
         onClick={() => e.escape()}

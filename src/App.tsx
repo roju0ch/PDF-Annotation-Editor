@@ -469,10 +469,21 @@ export default function App() {
       !pages.length ||
       loading ||
       annotation.formDirty ||
-      annotation.gesture.active() ||
       document.querySelector(openControlSelector)
     )
       return;
+
+    if (
+      annotation.draft?.chainPhase === "points" &&
+      (e.key === "Enter" || e.key === "Backspace")
+    ) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.key === "Enter") annotation.finishChain();
+      else annotation.undoChainPoint();
+      return;
+    }
+    if (annotation.gesture.active()) return;
 
     const arrowStep = 40;
     const screenStep = box.y * 0.9;
@@ -1374,7 +1385,7 @@ export default function App() {
               !ready ||
               annotation.busy ||
               annotation.formDirty ||
-              !annotation.state.canUndo
+              (!annotation.state.canUndo && !annotation.draft?.chainPhase)
             }
             onClick={() => void annotation.edit({ action: "undo" })}
           >
@@ -1388,6 +1399,7 @@ export default function App() {
               !ready ||
               annotation.busy ||
               annotation.formDirty ||
+              !!annotation.draft?.chainPhase ||
               !annotation.state.canRedo
             }
             onClick={() => void annotation.edit({ action: "redo" })}

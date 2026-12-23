@@ -1,4 +1,6 @@
 import {
+  dimensionChain,
+  rotateAxis,
   shift,
   userUnit,
   type Dimension,
@@ -232,6 +234,9 @@ type RecordedOperation = {
   command: AnnotationCommand;
   createdIds: number[];
 };
+type MultipleIds = {
+  action: "paste" | "insert-pdf" | "create-dimension-chain";
+};
 export class AnnotationEditor {
   readonly readOnly: string | null;
   private sequence = 0;
@@ -408,12 +413,8 @@ export class AnnotationEditor {
       page.destroy();
     }
   }
-  apply(
-    c: Extract<AnnotationCommand, { action: "paste" | "insert-pdf" }>,
-  ): number[];
-  apply(
-    c: Exclude<AnnotationCommand, { action: "paste" | "insert-pdf" }>,
-  ): number | null;
+  apply(c: Extract<AnnotationCommand, MultipleIds>): number[];
+  apply(c: Exclude<AnnotationCommand, MultipleIds>): number | null;
   apply(c: AnnotationCommand): number | number[] | null;
   apply(c: AnnotationCommand): number | number[] | null {
     if (this.readOnly) throw new Error(this.readOnly);
@@ -474,12 +475,31 @@ export class AnnotationEditor {
         if (c.action === "set-scale") {
           setPageScale(this.doc, p.getObject(), c.scale);
           id = null;
-        } else if (c.action === "create-dimension") {
-          const a = p.createAnnotation("Line");
-          id = a.getObject().asIndirect();
-          a.setFlags(mupdf.PDFAnnotation.IS_PRINT);
-          a.setColor(rgb(c.color));
-          writeDimension(this.doc, p, a, c.dimension);
+        } else if (
+          c.action === "create-dimension" ||
+          c.action === "create-dimension-chain"
+        ) {
+          const color = rgb(c.color);
+          const create = (dimension: Dimension) => {
+            const a = p.createAnnotation("Line");
+            a.setFlags(mupdf.PDFAnnotation.IS_PRINT);
+            a.setColor(color);
+            writeDimension(this.doc, p, a, dimension);
+            return a.getObject().asIndirect();
+          };
+          if (c.action === "create-dimension") id = create(c.dimension);
+          else {
+            const dimensions = dimensionChain(
+              c.points,
+              c.settings,
+              c.placement,
+            );
+            if (!dimensions.length)
+              throw new Error(
+                "Mindestens zwei verschiedene Positionen auf der Messachse setzen.",
+              );
+            id = dimensions.map(create);
+          }
         } else if (c.action === "ocr") {
           const reason = ocrRestriction(this.doc, this.readOnly);
           if (reason) throw new Error(reason);
@@ -617,16 +637,19 @@ export class AnnotationEditor {
                   const [x, y] = shifted(point);
                   return transform({ x, y }, inverse(matrix));
                 };
+                const rotationDelta =
+                  p.getObject().getInheritable("Rotate").asNumber() -
+                  clip.pageRotation;
                 writeDimension(this.doc, p, a, {
                   ...d,
                   start: remap(d.start),
                   end: remap(d.end),
                   userUnit: userUnit(matrix),
                   offset: (d.offset * d.userUnit) / userUnit(matrix),
-                  rotation:
-                    d.rotation -
-                    clip.pageRotation +
-                    p.getObject().getInheritable("Rotate").asNumber(),
+                  rotation: d.rotation + rotationDelta,
+                  ...(d.axis
+                    ? { axis: rotateAxis(d.axis, rotationDelta) }
+                    : {}),
                 });
                 return object.asIndirect();
               }

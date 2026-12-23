@@ -8,16 +8,22 @@ export type DimensionStyle = {
   unit: Unit;
   swiss: boolean;
 };
-export type Dimension = DimensionStyle & {
-  start: Point;
-  end: Point;
-  /** Signed distance from start to dimension line, in unrotated PDF space. */
-  offset: number;
+export type DimensionSettings = DimensionStyle & {
   /** Scale denominator and physical points per PDF user unit. */
   scale: number;
   userUnit: number;
   /** Orientation when the axes were chosen. Rotating the page rotates the entire object. */
   rotation: number;
+};
+export type Dimension = DimensionSettings & {
+  start: Point;
+  end: Point;
+  /** Signed distance from start to dimension line, in unrotated PDF space. */
+  offset: number;
+  /** Fixed unit vector in PDF space for an oblique projected measurement. */
+  axis?: Point;
+  /** Caption rows start at 0 above the line and -1 below it. */
+  labelRow?: number;
 };
 export const defaultScale = 100;
 export const unitMM = { mm: 1, cm: 10, m: 1000 };
@@ -66,13 +72,18 @@ export function dimensionLabel(mm: number, unit: Unit, swiss: boolean) {
   return base + (whole % 10 ? superscript[whole % 10] : "");
 }
 
+/** PDF page rotations are quarter turns. Keep perpendicular axes exact. */
+export function rotateAxis({ x, y }: Point, degrees: number) {
+  return [
+    { x, y },
+    { x: -y, y: x },
+    { x: -x, y: -y },
+    { x: y, y: -x },
+  ][((Math.round(degrees / 90) % 4) + 4) % 4];
+}
+
 function axes(d: Dimension) {
-  const right = [
-    { x: 1, y: 0 },
-    { x: 0, y: 1 },
-    { x: -1, y: 0 },
-    { x: 0, y: -1 },
-  ][((Math.round(d.rotation / 90) % 4) + 4) % 4];
+  const right = rotateAxis({ x: 1, y: 0 }, d.rotation);
   const up = normal(right);
   const v = delta(d.start, d.end);
   const magnitude = Math.hypot(v.x, v.y);
@@ -81,9 +92,8 @@ function axes(d: Dimension) {
       ? right
       : d.direction === "vertical"
         ? up
-        : magnitude
-          ? { x: v.x / magnitude, y: v.y / magnitude }
-          : right;
+        : (d.axis ??
+          (magnitude ? { x: v.x / magnitude, y: v.y / magnitude } : right));
   // Keep the caption legible for either drawing order, without flipping the offset.
   const reverse =
     dot(axis, right) < 0 || (dot(axis, right) === 0 && dot(axis, up) < 0);
@@ -92,12 +102,74 @@ function axes(d: Dimension) {
     axis,
     perpendicular: normal(axis),
     tangent,
-    length: d.direction === "parallel" ? magnitude : dot(v, axis),
+    length: d.direction === "parallel" && !d.axis ? magnitude : dot(v, axis),
   };
 }
 
 export function placeLine(d: Dimension, point: Point): Dimension {
   return { ...d, offset: dot(delta(d.start, point), axes(d).perpendicular) };
+}
+
+const rowPitch = 12; // physical points between caption baselines
+
+/** Use the first two picks before sorting. Keep each original witness point,
+ * even if it is off the axis. An invalid chain has no partial result. */
+export function dimensionChain(
+  points: readonly Point[],
+  settings: DimensionSettings,
+  placement = points[0],
+): Dimension[] {
+  if (points.length < 2) return [];
+  const [start, end] = points;
+  const { axis, tangent } = axes({ ...settings, start, end, offset: 0 });
+  const above = normal(tangent);
+  const sorted = points
+    .map((point) => ({
+      point,
+      at: dot(delta(start, point), axis),
+      height: dot(delta(placement, point), above) * settings.userUnit,
+    }))
+    .sort((a, b) => a.at - b.at);
+  const result: Dimension[] = [];
+  const topRows: number[] = [],
+    bottomRows: number[] = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1],
+      b = sorted[i];
+    // Allow for floating-point noise when projecting perpendicular points.
+    if (!(b.at - a.at > 1e-8)) return [];
+    const d = placeLine(
+      {
+        ...settings,
+        start: a.point,
+        end: b.point,
+        offset: 0,
+        ...(settings.direction === "parallel" ? { axis } : {}),
+      },
+      placement,
+    );
+    // Another annotation can paint its witness over this caption. Check the
+    // witnesses under its full width, then stagger on the clearer side.
+    const halfWidth = dimensionGeometry(d).labelWidth / 2;
+    const center = (a.at + b.at) / 2;
+    const left = center - halfWidth,
+      right = center + halfWidth;
+    let top = 0,
+      bottom = 0,
+      j = i;
+    while (j > 0 && sorted[j - 1].at >= left) j--;
+    for (; j < sorted.length && sorted[j].at <= right; j++) {
+      top = Math.max(top, sorted[j].height);
+      bottom = Math.max(bottom, -sorted[j].height);
+    }
+    const rows = top > bottom ? bottomRows : topRows;
+    let row = Math.max(0, Math.ceil((Math.min(top, bottom) - 3) / rowPitch));
+    while (rows[row] > left) row++;
+    rows[row] = right;
+    const labelRow = top > bottom ? -row - 1 : row;
+    result.push(labelRow ? { ...d, labelRow } : d);
+  }
+  return result;
 }
 
 export function dimensionGeometry(d: Dimension) {
@@ -133,9 +205,12 @@ export function dimensionGeometry(d: Dimension) {
     fontSize *
     ([...base].reduce((w, c) => w + (glyphWidths[c] ?? 0.556), 0) +
       (raised < 0 ? 0 : 0.556 * 0.7));
-  const origin = shift(shift(middle, above, 4 * pt), tangent, -width / 2);
+  const row = d.labelRow ?? 0;
+  const height = ((row < 0 ? 0 : 4) + rowPitch * row) * pt;
+  const origin = shift(shift(middle, above, height), tangent, -width / 2);
   const left = shift(shift(origin, tangent, -pt), above, -pt);
-  const right = shift(left, tangent, width + 2 * pt);
+  const labelWidth = width + 2 * pt;
+  const right = shift(left, tangent, labelWidth);
   const label = [
     left,
     right,
@@ -161,6 +236,7 @@ export function dimensionGeometry(d: Dimension) {
     tangent,
     origin,
     label,
+    labelWidth,
     rect,
     fontSize,
   };
@@ -182,7 +258,7 @@ export function dragDimension(
       ? { ...d, start: shift(d.start, by) }
       : { ...d, end: shift(d.end, by) };
   // On fixed axes moving a witness point should not drag the dimension line along.
-  return d.direction === "parallel"
+  return d.direction === "parallel" && !d.axis
     ? next
     : placeLine(next, dimensionGeometry(d).middle);
 }

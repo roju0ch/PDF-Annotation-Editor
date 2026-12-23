@@ -1,4 +1,4 @@
-import type { Dimension } from "./dimension";
+import type { Dimension, DimensionSettings } from "./dimension";
 import type { Point } from "../viewport";
 /** Coordinates are unrotated PDF user-space points, not CSS or MuPDF page space. */
 export type PdfRect = [number, number, number, number];
@@ -54,6 +54,14 @@ export type AnnotationCommand =
       action: "create-dimension";
       page: number;
       dimension: Dimension;
+      color: string;
+    }
+  | {
+      action: "create-dimension-chain";
+      page: number;
+      points: Point[];
+      placement: Point;
+      settings: DimensionSettings;
       color: string;
     }
   | { action: "ocr"; page: number; words: OcrWord[] }
