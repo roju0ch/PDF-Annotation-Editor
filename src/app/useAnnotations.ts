@@ -1,4 +1,13 @@
 import {
+  areaGeometry,
+  areaHandleAt,
+  dragArea,
+  maxAreaPoints,
+  polygonError,
+  type Area,
+  type AreaHandle,
+} from "../core/annotations/area";
+import {
   calibrate,
   dimensionChain,
   dimensionGeometry,
@@ -80,7 +89,8 @@ export type Draft = {
   points: Point[];
   /** For multi-click dimensions, points are fixed and the cursor is tentative. */
   cursor?: Point;
-  chainPhase?: "points" | "offset";
+  measurePhase?: "chain" | "offset" | "area";
+  areaHandle?: AreaHandle;
   kind: Exclude<Tool, "pdfText"> | "resize";
   corner?: number;
   ids?: number[];
@@ -178,9 +188,9 @@ export function useAnnotations(
     unit: "m",
     swiss: false,
   });
-  const [dimensionMode, setDimensionMode] = useState<"single" | "chain">(
-    "single",
-  );
+  const [dimensionMode, setDimensionMode] = useState<
+    "single" | "chain" | "area"
+  >("single");
   const [referenceMM, setReferenceMM] = useState<number | null>(null);
   const [scaleInfo, setScaleInfo] = useState<{
     pageId: number;
@@ -335,20 +345,30 @@ export function useAnnotations(
     draftRef.current = d;
     setDraft(d);
   }, []);
-  const undoChainPoint = useCallback(() => {
+  const undoPoint = useCallback(() => {
     const d = draftRef.current;
-    if (!d?.chainPhase) return;
-    const points = d.chainPhase === "offset" ? d.points : d.points.slice(0, -1);
+    if (!d?.measurePhase) return;
+    const points =
+      d.measurePhase === "offset" ? d.points : d.points.slice(0, -1);
     setNotice("");
     showDraft(
       points.length
-        ? { ...d, points, chainPhase: "points", cursor: undefined }
+        ? {
+            ...d,
+            points,
+            measurePhase: d.measurePhase === "area" ? "area" : "chain",
+            cursor: undefined,
+          }
         : null,
     );
   }, [showDraft]);
-  function finishChain() {
+  function finishPoints() {
     const d = draftRef.current;
-    if (d?.chainPhase !== "points") return;
+    if (d?.measurePhase === "area") {
+      finishArea(d);
+      return;
+    }
+    if (d?.measurePhase !== "chain") return;
     if (d.points.length < 2) {
       setNotice("Mindestens zwei Punkte setzen.");
       return;
@@ -357,7 +377,7 @@ export function useAnnotations(
     const cursor = lastPointer.current
       ? locate(lastPointer.current, d.page)?.point
       : undefined;
-    showDraft({ ...d, chainPhase: "offset", cursor });
+    showDraft({ ...d, measurePhase: "offset", cursor });
   }
   useLayoutEffect(() => {
     setReferenceMM(null);
@@ -436,9 +456,9 @@ export function useAnnotations(
         (current.current.formDirty && command.action !== "update")
       )
         return;
-      if (draftRef.current?.chainPhase) {
+      if (draftRef.current?.measurePhase) {
         if (command.action === "undo") {
-          undoChainPoint();
+          undoPoint();
           return;
         }
         if (command.action === "redo") return;
@@ -466,6 +486,7 @@ export function useAnnotations(
           onPagesChange(r.pages, r.focusPage);
         } else if (
           command.action === "create" ||
+          command.action === "create-area" ||
           command.action === "create-dimension" ||
           command.action === "create-dimension-chain" ||
           command.action === "create-image"
@@ -496,7 +517,7 @@ export function useAnnotations(
         }
       }
     },
-    [client, invalidate, onError, onPagesChange, showDraft, undoChainPoint],
+    [client, invalidate, onError, onPagesChange, showDraft, undoPoint],
   );
   async function insertPdf(file: File, at: number) {
     if (
@@ -741,7 +762,7 @@ export function useAnnotations(
           ))
       )
         return false;
-      if (draftRef.current?.chainPhase) setNotice("");
+      if (draftRef.current?.measurePhase) setNotice("");
       showDraft(null);
       if (current.current.tool === "select") setSelection([]);
       setTool("select");
@@ -1146,7 +1167,12 @@ export function useAnnotations(
       at.page !== cur.layout.page
     )
       return false;
-    const inSelection = selectionContains(at.point, at.page);
+    const inSelection =
+      selectionContains(at.point, at.page) ||
+      (selectedArea?.area &&
+        selectedArea.page === at.page &&
+        areaHandleAt(selectedArea.area, at.point, cur.layout.view.scale)
+          ?.kind === "vertex");
     // The existing selection takes precedence over empty space or other objects
     // inside its frame. Outside it, ordinary precise hit testing still applies.
     const item = inSelection ? undefined : hit(at.point, at.page);
@@ -1385,6 +1411,7 @@ export function useAnnotations(
     };
   }
   function pendingDimensions(d: Draft): Dimension[] {
+    if (d.measurePhase === "area") return [];
     if (d.kind === "resize" && d.annotation?.dimension)
       return [
         dragDimension(d.annotation.dimension, d.corner!, resizeDrag(d).offset),
@@ -1393,9 +1420,9 @@ export function useAnnotations(
       return [];
     const settings = dimensionSettings(d.page);
     if (!settings) return [];
-    if (d.chainPhase === "offset")
+    if (d.measurePhase === "offset")
       return dimensionChain(d.points, settings, d.cursor);
-    if (d.chainPhase === "points") {
+    if (d.measurePhase === "chain") {
       if (d.cursor) {
         const tentative = dimensionChain([...d.points, d.cursor], settings);
         if (tentative.length) return tentative;
@@ -1412,8 +1439,83 @@ export function useAnnotations(
       d.points.length === 2 ? placeLine(dimension, d.cursor!) : dimension,
     ];
   }
+  function closesArea(d: Draft) {
+    if (d.points.length < 3 || !d.cursor) return false;
+    const start = d.points[0];
+    const pixels = layout.view.scale * userUnit(layout.pages[d.page].pdfToPage);
+    return (
+      Math.hypot(start.x - d.cursor.x, start.y - d.cursor.y) * pixels <= 12
+    );
+  }
+  function newArea(d: Draft, points: Point[], scale: number): Area {
+    const info = layout.pages[d.page];
+    return {
+      points,
+      scale,
+      rotation: info.rotation,
+      userUnit: userUnit(info.pdfToPage),
+    };
+  }
+  function pendingArea(d: Draft) {
+    let area: Area;
+    if (d.measurePhase === "area" && pageScale && d.points.length) {
+      const last = d.points.at(-1)!;
+      const points =
+        d.cursor &&
+        (last.x !== d.cursor.x || last.y !== d.cursor.y) &&
+        !closesArea(d) &&
+        d.points.length < maxAreaPoints
+          ? [...d.points, d.cursor]
+          : d.points;
+      area = newArea(d, points, pageScale);
+    } else if (d.areaHandle && d.annotation?.area) {
+      area = dragArea(d.annotation.area, d.areaHandle, resizeDrag(d).offset);
+    } else return;
+    return {
+      geometry: areaGeometry(area),
+      error: area.points.length >= 3 ? polygonError(area.points) : null,
+    };
+  }
+  function finishArea(d: Draft) {
+    const error = polygonError(d.points);
+    if (error || !pageScale) {
+      setNotice(error ?? "Massstab wird geladen.");
+      showDraft({ ...d, cursor: undefined });
+      return;
+    }
+    void edit({
+      action: "create-area",
+      page: d.page,
+      area: newArea(d, d.points, pageScale),
+      color,
+    });
+  }
+  function changeArea(item: Annotation, area: Area) {
+    const error = polygonError(area.points);
+    if (error) setNotice(error);
+    else
+      void edit({
+        action: "update",
+        id: item.id,
+        page: item.page,
+        patch: { area },
+      });
+  }
   function confirmDimension(d: Draft) {
     const point = d.cursor!;
+    if (d.measurePhase === "area") {
+      if (closesArea(d)) return finishArea(d);
+      if (d.points.length >= maxAreaPoints) {
+        setNotice(`Höchstens ${maxAreaPoints} Eckpunkte setzen.`);
+      } else if (d.points.some((p) => p.x === point.x && p.y === point.y)) {
+        setNotice("Eckpunkt bereits gesetzt.");
+      } else {
+        showDraft({ ...d, points: [...d.points, point], cursor: undefined });
+        return;
+      }
+      showDraft({ ...d, cursor: undefined });
+      return;
+    }
     if (!d.points.length) {
       showDraft({ ...d, points: [point] });
       return;
@@ -1434,10 +1536,10 @@ export function useAnnotations(
       }
       return;
     }
-    if (d.chainPhase) {
+    if (d.measurePhase) {
       const settings = dimensionSettings(d.page);
       if (!settings) return;
-      if (d.chainPhase === "offset") {
+      if (d.measurePhase === "offset") {
         void edit({
           action: "create-dimension-chain",
           page: d.page,
@@ -1498,9 +1600,9 @@ export function useAnnotations(
           points: [],
           kind: "dimension",
           cursor: at.point,
-          chainPhase:
-            dimensionMode === "chain" && referenceMM === null
-              ? "points"
+          measurePhase:
+            dimensionMode !== "single" && referenceMM === null
+              ? dimensionMode
               : undefined,
         });
       return true;
@@ -1516,11 +1618,40 @@ export function useAnnotations(
               (a) =>
                 a.id === cur.selection[0] &&
                 a.page === at.page &&
-                (a.type === "Stamp" || a.type === "FreeText" || a.dimension) &&
+                (a.type === "Stamp" ||
+                  a.type === "FreeText" ||
+                  a.dimension ||
+                  a.area) &&
                 a.editable,
             )
           : undefined;
-      if (resizable) {
+      if (resizable?.area) {
+        const areaHandle = areaHandleAt(
+          resizable.area,
+          at.point,
+          cur.layout.view.scale,
+        );
+        if (areaHandle) {
+          if (touchSelect === "probe-drag") return true;
+          setNotice("");
+          if (touchSelect === "tap") {
+            if (areaHandle.kind === "insert")
+              changeArea(
+                resizable,
+                dragArea(resizable.area, areaHandle, { x: 0, y: 0 }),
+              );
+            return false;
+          }
+          showDraft({
+            page: at.page,
+            points: [at.point],
+            kind: "resize",
+            annotation: resizable,
+            areaHandle,
+          });
+          return true;
+        }
+      } else if (resizable) {
         const matrix = cur.layout.pages[at.page].pdfToPage;
         const pointer = transform(at.point, matrix);
         const handles = resizable.dimension
@@ -1669,6 +1800,16 @@ export function useAnnotations(
       return;
     }
     if (d.kind === "resize") {
+      if (d.areaHandle && d.annotation?.area) {
+        if (dragged || d.areaHandle.kind === "insert") {
+          const by = dragged ? resizeDrag(d).offset : { x: 0, y: 0 };
+          changeArea(
+            d.annotation,
+            dragArea(d.annotation.area, d.areaHandle, by),
+          );
+        }
+        return;
+      }
       if (dragged) {
         const target = { page: d.page, id: d.annotation!.id };
         const [dimension] = pendingDimensions(d);
@@ -1778,14 +1919,34 @@ export function useAnnotations(
       );
     });
   }
+  const areaPreview = draft && pendingArea(draft);
+  const selectedArea =
+    selection.length === 1
+      ? items.find((a) => a.id === selection[0] && a.editable && a.area)
+      : undefined;
+  const contextHandle =
+    selectedArea?.area && contextMenu?.mode === "selection"
+      ? areaHandleAt(selectedArea.area, contextMenu.point, layout.view.scale)
+      : undefined;
   return {
+    areaPreview,
+    removeAreaVertex:
+      contextHandle?.kind === "vertex" && selectedArea?.area
+        ? () => {
+            const area = selectedArea.area!;
+            changeArea(selectedArea, {
+              ...area,
+              points: area.points.filter((_, i) => i !== contextHandle.index),
+            });
+          }
+        : undefined,
     pageScale,
     dimensionStyle,
     setDimensionStyle,
     dimensionMode,
     setDimensionMode,
-    undoChainPoint,
-    finishChain,
+    undoPoint,
+    finishPoints,
     referenceMM,
     dimensionPreviews: draft ? pendingDimensions(draft) : [],
     calibrateScale: (value: number) => {
@@ -1845,7 +2006,8 @@ export function useAnnotations(
     setSelected: (id: number | null) => setSelection(id === null ? [] : [id]),
     draft,
     busy,
-    notice,
+    notice:
+      draft?.areaHandle && areaPreview?.error ? areaPreview.error : notice,
     color,
     setColor,
     width,
@@ -1872,14 +2034,18 @@ export function useAnnotations(
       hover: (p: Point | null) => {
         lastPointer.current = p;
         if (p && draftRef.current?.kind === "dimension") move(p);
-        if (!p && draftRef.current?.chainPhase === "points")
+        if (
+          !p &&
+          draftRef.current?.measurePhase &&
+          draftRef.current.measurePhase !== "offset"
+        )
           showDraft({ ...draftRef.current, cursor: undefined });
       },
       begin,
       move,
       finish,
       cancel: () => {
-        if (draftRef.current?.chainPhase) setNotice("");
+        if (draftRef.current?.measurePhase) setNotice("");
         showDraft(null);
         setReferenceMM(null);
       },

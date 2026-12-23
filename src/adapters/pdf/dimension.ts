@@ -15,7 +15,7 @@ import type { Point } from "../../core/viewport";
 // MuPDF stores PDF real numbers as float32. A rounded scale or witness point
 // can change the last digit when only the line offset is edited. Keep the
 // original precision in our private fields. /L and /Measure stay PDF numbers.
-function decimal(value: mupdf.PDFObject) {
+export function decimal(value: mupdf.PDFObject) {
   if (!value.isString()) return NaN;
   const text = value.asString();
   return text.length && text.length <= 25 ? Number(text) : NaN;
@@ -116,9 +116,30 @@ export function readDimension(
 }
 
 // PDF real numbers cannot use exponential notation.
-const numbers = (...values: number[]) =>
+export const numbers = (...values: number[]) =>
   values.map((n) => Number(n.toFixed(6))).join(" ");
-const xy = (p: Point) => numbers(p.x, p.y);
+export const xy = (p: Point) => numbers(p.x, p.y);
+
+export function writeMeasure(
+  doc: mupdf.PDFDocument,
+  object: mupdf.PDFObject,
+  d: Pick<Dimension, "unit" | "scale" | "userUnit">,
+) {
+  const format = {
+    Type: "NumberFormat",
+    U: doc.newString(d.unit),
+    C: 1,
+    D: { mm: 1, cm: 10, m: 100 }[d.unit],
+  };
+  object.put("Measure", {
+    Type: "Measure",
+    Subtype: "RL",
+    R: doc.newString(scaleLabel(d.scale)),
+    X: [{ ...format, C: (d.scale * d.userUnit * 25.4) / 72 / unitMM[d.unit] }],
+    D: [format],
+    A: [{ ...format, U: doc.newString(d.unit + "²") }],
+  });
+}
 
 export function writeDimension(
   doc: mupdf.PDFDocument,
@@ -161,20 +182,7 @@ export function writeDimension(
     Unit: d.unit,
     Swiss: d.swiss,
   });
-  const format = {
-    Type: "NumberFormat",
-    U: doc.newString(d.unit),
-    C: 1,
-    D: { mm: 1, cm: 10, m: 100 }[d.unit],
-  };
-  object.put("Measure", {
-    Type: "Measure",
-    Subtype: "RL",
-    R: doc.newString(scaleLabel(d.scale)),
-    X: [{ ...format, C: (d.scale * d.userUnit * 25.4) / 72 / unitMM[d.unit] }],
-    D: [format],
-    A: [{ ...format, U: doc.newString(d.unit + "²") }],
-  });
+  writeMeasure(doc, object, d);
 
   const { x, y } = g.tangent;
   const color = a.getColor();

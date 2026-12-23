@@ -292,6 +292,12 @@ export function AnnotationToolbar({
     </section>
   );
 }
+function annotationName(item: Annotation) {
+  if (item.area) return "Fläche";
+  return item.dimension
+    ? "Bemassung"
+    : (annotationLabels[item.type] ?? item.type);
+}
 function Properties({ item, e }: { item: Annotation; e: AnnotationControls }) {
   const originalBackground = item.backgroundColor ?? null;
   const [dimension, setDimension] = useState(item.dimension);
@@ -324,13 +330,25 @@ function Properties({ item, e }: { item: Annotation; e: AnnotationControls }) {
         void e.edit({ action: "update", page: item.page, id: item.id, patch });
       }}
     >
-      <strong>
-        {dimension ? "Bemassung" : (annotationLabels[item.type] ?? item.type)}
-      </strong>
+      <strong>{annotationName(item)}</strong>
       {!item.editable && (
         <p>Dieses Objekt bleibt erhalten und ist nicht bearbeitbar.</p>
       )}
-      {dimension ? (
+      {item.area ? (
+        <>
+          <span>
+            {item.contents} · {scaleLabel(item.area.scale)}
+          </span>
+          {item.editable && (
+            <p className="small">
+              Runde Griffe zum Verschieben ziehen. Am Plus einen Eckpunkt
+              einfügen. Zum Entfernen einen Eckpunkt rechts anklicken oder lange
+              drücken. Die Zahl lässt sich unabhängig von der Fläche
+              verschieben.
+            </p>
+          )}
+        </>
+      ) : dimension ? (
         <>
           <span>
             {item.contents} · {scaleLabel(dimension.scale)}
@@ -540,7 +558,7 @@ export function AnnotationPanel({
                 e.setTool("select");
               }}
             >
-              {a.dimension ? "Bemassung" : (annotationLabels[a.type] ?? a.type)}
+              {annotationName(a)}
               {a.editable ? "" : " · geschützt"}
               <span>{a.contents || "Ohne Text"}</span>
             </button>

@@ -66,6 +66,13 @@ Die [Browser-Vorschau](https://roju0ch.github.io/PDF-Annotation-Editor/) zeigt d
 4. Für mehrere Teilmasse in den **Werkzeugeigenschaften** unter **Modus** die **Kette** wählen. Bei **Parallel zur Strecke** legen die ersten zwei Punkte die Messrichtung fest. Weitere Punkte in beliebiger Reihenfolge setzen. Die Vorschau sortiert sie auf der Messachse. Der Pfeil neben **Fertig** oder die **Rücktaste** nimmt den zuletzt gesetzten Punkt zurück. Nach mindestens zwei verschiedenen Positionen mit **Fertig** oder **Enter** abschliessen. Mit einem weiteren Klick oder Tipp die gemeinsame Masslinie platzieren. **Esc** oder **×** bricht bis dahin ohne neue Annotationen ab.
 5. Jedes Teilmass ist ein eigenes Objekt. Nur die Erstellung der Kette lässt sich mit einem einzigen **Rückgängig** zurücknehmen. Mit **Auswählen / Verschieben** auf eine Linie oder Masszahl klicken. Die runden Griffe ändern die Messpunkte, der quadratische Griff verschiebt nur die Masslinie. Ziehen an der Linie bewegt das ganze Objekt. Im Annotationsmenü lassen sich Einheit, Schreibweise und Farbe ändern.
 
+**Fläche messen**
+
+1. **Bemassung → Werkzeugeigenschaften → Modus → Fläche** wählen und den Seitenmassstab prüfen. Die Ecken eines Raums der Reihe nach anklicken oder antippen. Umriss und Fläche in m² erscheinen während des Zeichnens. Der Pfeil neben **Fertig** oder die **Rücktaste** nimmt den letzten Punkt zurück.
+2. Nach mindestens drei verschiedenen Ecken auf den grünen Startpunkt tippen oder **Fertig** bzw. **Enter** wählen. Bei gekreuzten Kanten den letzten Punkt zurücknehmen und neu setzen. **Esc** oder **×** verwirft den Entwurf.
+3. Mit **Auswählen / Verschieben** die Fläche auswählen. Runde Griffe verschieben die Ecken. Ein Plus auf der Kante antippen oder ziehen, um eine Ecke einzufügen. Bei kurzen Kanten zuerst hineinzoomen. Zum Entfernen einen runden Griff rechts anklicken oder lange drücken und **Eckpunkt entfernen** wählen.
+4. Die Zahl an die gewünschte Stelle ziehen. Ziehen an der Füllung bewegt die gesamte Fläche samt Zahl. Beides lässt den Messwert unverändert.
+
 Jede Bemassung bleibt nach dem Speichern und Wiederöffnen einzeln bearbeitbar. Ein neuer Seitenmassstab gilt für künftige Messungen. Vor der Verwendung auf einem Plan mit mehreren Massstäben den betreffenden Ausschnitt prüfen. [PDF-Format, Druck und Prüfbeispiele](docs/DIMENSIONS.md)
 
 ### Dokument drucken

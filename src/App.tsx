@@ -474,13 +474,14 @@ export default function App() {
       return;
 
     if (
-      annotation.draft?.chainPhase === "points" &&
+      (annotation.draft?.measurePhase === "chain" ||
+        annotation.draft?.measurePhase === "area") &&
       (e.key === "Enter" || e.key === "Backspace")
     ) {
       e.preventDefault();
       if (e.repeat) return;
-      if (e.key === "Enter") annotation.finishChain();
-      else annotation.undoChainPoint();
+      if (e.key === "Enter") annotation.finishPoints();
+      else annotation.undoPoint();
       return;
     }
     if (annotation.gesture.active()) return;
@@ -1385,7 +1386,7 @@ export default function App() {
               !ready ||
               annotation.busy ||
               annotation.formDirty ||
-              (!annotation.state.canUndo && !annotation.draft?.chainPhase)
+              (!annotation.state.canUndo && !annotation.draft?.measurePhase)
             }
             onClick={() => void annotation.edit({ action: "undo" })}
           >
@@ -1399,7 +1400,7 @@ export default function App() {
               !ready ||
               annotation.busy ||
               annotation.formDirty ||
-              !!annotation.draft?.chainPhase ||
+              !!annotation.draft?.measurePhase ||
               !annotation.state.canRedo
             }
             onClick={() => void annotation.edit({ action: "redo" })}
