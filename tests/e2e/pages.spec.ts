@@ -318,17 +318,24 @@ test("PDF drop only replaces a dirty document after an explicit choice and confi
   await expect(page.locator(".annotation-list")).toContainText("Note B1");
 });
 
-test("PDF drop explains blocked insertion in a form PDF and still allows opening", async ({
+test("PDF drop into an empty form allows both insertions, cancellation and opening", async ({
   page,
 }) => {
   await open(page, "artifacts/pages-form.pdf");
   await drop(page);
   const dialog = dropDialog(page);
-  await expect(dialog).toContainText("Formular");
-  await expect(dialog.getByText("Am Ende anhängen")).toBeDisabled();
+  await expect(dialog.getByText("Am Ende anhängen")).toBeEnabled();
   await expect(
     dialog.getByText("Nach der aktuellen Seite einfügen"),
-  ).toBeDisabled();
+  ).toBeEnabled();
+  await dialog.getByText("Abbrechen").click();
+  await expect(page.locator(".sheet")).toHaveCount(3);
+  await drop(page);
+  await dialog.getByText("Nach der aktuellen Seite einfügen").click();
+  await expect(page.locator(".sheet")).toHaveCount(5);
+  await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
+  await expect(page.locator(".sheet")).toHaveCount(3);
+  await drop(page);
   await dialog.getByText("Als neues Dokument öffnen").click();
   await expect(page.locator(".filename")).toHaveText("Plan B.pdf");
 });

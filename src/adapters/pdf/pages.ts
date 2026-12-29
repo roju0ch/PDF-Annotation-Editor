@@ -41,9 +41,14 @@ export function pageEditingRestrictions(
   const root = doc.getTrailer().get("Root");
   const tree = root.get("StructTreeRoot");
   let insertReadOnly = readOnly;
-  if (!insertReadOnly && !root.get("AcroForm").isNull())
+  const form = root.get("AcroForm");
+  if (
+    !insertReadOnly &&
+    !form.isNull() &&
+    (!form.isDictionary() || !form.get("XFA").isNull())
+  )
     insertReadOnly =
-      "Seitenbearbeitung für PDFs mit Formularen wird noch nicht unterstützt.";
+      "Dieses Formular unterstützt keine zusätzlichen Seiten (XFA oder ungültiges Formular).";
   if (
     !insertReadOnly &&
     !tree.isNull() &&
@@ -56,15 +61,20 @@ export function pageEditingRestrictions(
       !tree.isNull() && !root.get("MarkInfo", "Marked").asBoolean(),
     pageReadOnly:
       insertReadOnly ??
-      (tree.isNull()
-        ? null
-        : "Diese PDF enthält Tags. Sie können PDFs hinzufügen. Verschieben, Drehen und Löschen sind gesperrt."),
+      (!form.isNull()
+        ? "Bei Formularen können Sie PDFs hinzufügen. Verschieben, Drehen und Löschen sind gesperrt."
+        : tree.isNull()
+          ? null
+          : "Diese PDF enthält Tags. Sie können PDFs hinzufügen. Verschieben, Drehen und Löschen sind gesperrt."),
   };
 }
 function importedDocumentCheck(doc: mupdf.PDFDocument) {
   const { insertReadOnly } = pageEditingRestrictions(doc);
   if (insertReadOnly) throw new Error(insertReadOnly);
   const root = doc.getTrailer().get("Root");
+  const formMessage =
+    "PDFs mit Formularen können nicht als Beilage eingefügt werden. Bitte als neues Dokument öffnen, damit gleichnamige Felder getrennt bleiben.";
+  if (!root.get("AcroForm").isNull()) throw new Error(formMessage);
   if (!root.get("OutputIntents").isNull())
     throw new Error(
       "PDFs mit dokumentweiten Druck-/Farbprofilen können noch nicht hinzugefügt werden.",
@@ -85,9 +95,7 @@ function importedDocumentCheck(doc: mupdf.PDFDocument) {
       .get("Annots")
       .forEach((a) => {
         if (a.get("Subtype").asName() === "Widget")
-          throw new Error(
-            "PDFs mit Formularfeldern können noch nicht hinzugefügt werden.",
-          );
+          throw new Error(formMessage);
       });
 }
 function readNamedDestinations(
@@ -214,6 +222,8 @@ function importPages(
         // An absent source rotation means zero, not the target parent’s rotation.
         else if (key === "Rotate") page.put(key, 0);
       }
+    // Insert leaves in place. Existing field Kids, widget /P and page Annots
+    // reference the original page objects, regardless of their new indices.
     imported.forEach((page, i) => target.insertPage(at + i, page));
     applyCatalog(map);
     const outlines = source.getTrailer().get("Root", "Outlines");
