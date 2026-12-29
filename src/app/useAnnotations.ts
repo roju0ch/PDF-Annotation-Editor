@@ -69,6 +69,7 @@ import {
 import type {
   Annotation,
   AnnotationCommand,
+  FieldChange,
   AnnotationKind,
   AnnotationPatch,
   EditorState,
@@ -170,6 +171,7 @@ export function useAnnotations(
   onError: (s: string) => void,
   onPagesChange: (pages: PageInfo[], focusPage?: number) => void,
 ) {
+  const [pendingField, setPendingField] = useState<FieldChange | null>(null);
   const [state, setState] = useState(empty),
     [tool, setTool] = useState<Tool>("select"),
     [items, setItems] = useState<Annotation[]>([]),
@@ -395,6 +397,7 @@ export function useAnnotations(
     freeTextRef.current = null;
     setFreeTextDraft(null);
     editError.current = null;
+    setPendingField(null);
     setState(next);
     setItems([]);
     setSelection([]);
@@ -446,6 +449,29 @@ export function useAnnotations(
       cancelled = true;
     };
   }, [client, layout.page, layout.pages, state.revision, onError]);
+  // Post each input immediately to the same FIFO worker as export. Do not
+  // take the modal edit lock between keystrokes or discard rapid typing.
+  function changeField(command: FieldChange) {
+    const c = client.current;
+    if (!c || lock.current || current.current.formDirty) return;
+    const token = epoch.current;
+    setPendingField(command);
+    setSelection([]);
+    setNotice("");
+    void c
+      .request({ type: "edit", command })
+      .then((r) => {
+        if (token === epoch.current) setState(r.editor!);
+      })
+      .catch((e) => {
+        if (token === epoch.current)
+          onError(e instanceof Error ? e.message : "Eingabe fehlgeschlagen.");
+      })
+      .finally(() => {
+        if (token === epoch.current)
+          setPendingField((p) => (p === command ? null : p));
+      });
+  }
   const edit = useCallback(
     async (command: AnnotationCommand, allowFreeTextDialog = false) => {
       const c = client.current;
@@ -1205,6 +1231,7 @@ export function useAnnotations(
     };
   });
   const unsaved =
+    pendingField !== null ||
     state.dirty ||
     formDirty ||
     (freeTextDraft !== null &&
@@ -2002,6 +2029,8 @@ export function useAnnotations(
     setTool,
     items,
     selection,
+    pendingField,
+    changeField,
     selected: selection.length === 1 ? selection[0] : null,
     setSelected: (id: number | null) => setSelection(id === null ? [] : [id]),
     draft,
