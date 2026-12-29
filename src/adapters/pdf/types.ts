@@ -67,7 +67,7 @@ export type Payload =
       limit: number;
     } & TextPageRequest)
   | ({ type: "locate-match"; start: number; end: number } & TextPageRequest)
-  | { type: "open"; data: ArrayBuffer }
+  | { type: "open"; data: ArrayBuffer; password?: string }
   | { type: "render"; page: number; scale: number; split?: boolean }
   | ({ type: "render-tile"; split?: boolean } & TileRequest)
   | { type: "annotation-bounds"; pages: number[]; revision: number }
@@ -78,7 +78,12 @@ export type Payload =
     } & TileRequest)
   | { type: "list"; page: number }
   | { type: "copy"; page: number; ids: number[] }
-  | { type: "edit"; command: AnnotationCommand }
+  | {
+      type: "edit";
+      command: AnnotationCommand;
+      password?: string;
+      confirmed?: boolean;
+    }
   | { type: "export" }
   | { type: "print-copy" }
   | { type: "ack-export"; revision: number };
@@ -97,6 +102,7 @@ export type Reply = {
   clipboard?: AnnotationClipboard;
   bytes?: Uint8Array<ArrayBuffer>;
   id: number;
+  challenge?: "password" | "protection";
   error?: string;
   pages?: PageInfo[];
   focusPage?: number;

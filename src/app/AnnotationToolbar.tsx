@@ -21,7 +21,7 @@ export function DirectTools({
   editor: AnnotationControls;
   ready: boolean;
 }) {
-  const blocked = !ready || e.busy || e.formDirty || !!e.state.readOnly;
+  const blocked = !ready || e.busy || e.formDirty;
   const choose = (tool: Tool) => {
     e.gesture.cancel();
     e.closeContext();
@@ -120,7 +120,7 @@ export function DirectTools({
         icon="textSelect"
         label={toolNames.pdfText}
         pressed={e.tool === "pdfText"}
-        disabled={!ready || e.busy || e.formDirty}
+        disabled={!ready || e.busy || e.formDirty || e.state.canCopy === false}
         onClick={() => choose("pdfText")}
       />
       <ToolButton
@@ -145,7 +145,7 @@ export function AnnotationToolbar({
   editor: AnnotationControls;
   ready: boolean;
 }) {
-  const blocked = !ready || e.busy || !!e.state.readOnly;
+  const blocked = !ready || e.busy;
   return (
     <section
       id="tools-menu"
