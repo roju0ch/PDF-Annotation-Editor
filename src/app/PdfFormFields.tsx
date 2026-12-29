@@ -19,6 +19,10 @@ export function PdfFormFields({
   reveal,
 }: Props) {
   const session = useRef(0);
+  // While waiting for the worker, update the whole radio group together.
+  // Two controlled inputs with the same name cannot both remain checked.
+  const pendingGroup =
+    pending && fields.find((f) => f.id === pending.widget)?.group;
   return fields.map((field) => {
     const [x, y, r, b] = field.bounds;
     const rotation = (((info.rotation - field.rotation) % 360) + 360) % 360;
@@ -89,7 +93,8 @@ export function PdfFormFields({
           e.stopPropagation();
       },
     };
-    const value = pending?.widget === field.id ? pending.value : field.value;
+    const value =
+      pending && pendingGroup === field.group ? pending.value : field.value;
     if (field.kind === "text") {
       const text = {
         ...props,
