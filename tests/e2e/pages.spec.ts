@@ -1,4 +1,6 @@
 import { taggedPdf } from "../taggedPdf";
+import { withContentCredentials } from "../contentCredentials";
+import { orderForm } from "../formFixture";
 import { compositedRaster } from "./compositedRaster";
 import { respondToDocumentSwitch } from "./documentSwitch";
 import { test, expect, type Page } from "@playwright/test";
@@ -185,6 +187,39 @@ for (const append of [true, false]) {
     );
   });
 }
+
+test("PDF drop appends three pages with Content Credentials to an editable form", async ({
+  page,
+  browserName,
+}) => {
+  const form = "artifacts/credentials-form.pdf";
+  const list = "artifacts/credentials-list.pdf";
+  await writeFile(form, withContentCredentials(orderForm(), "form"));
+  await writeFile(
+    list,
+    withContentCredentials(await readFile("artifacts/pages-main.pdf"), "list"),
+  );
+  await open(page, form);
+  const name = page.getByLabel("Name", { exact: true }).first();
+  await name.fill("Birke");
+  await name.press("Tab");
+  await drop(page, list);
+  await dropDialog(page).getByText("Am Ende anhängen").click();
+  await expect(page.locator(".view-toggle")).toContainText("3/5");
+  await expect(page.locator("footer .edit-status")).toContainText(
+    "C2PA-Herkunftsnachweis",
+  );
+  const file = `artifacts/credentials-result-${browserName}.pdf`;
+  const result = await download(page, file);
+  expect(result.slice(2).map((p) => p.text)).toEqual(["A", "B", "C"]);
+  await page.reload();
+  await open(page, file);
+  await expect(name).toHaveValue("Birke");
+  await name.fill("Eiche");
+  await expect(page.getByLabel("Name", { exact: true }).last()).toHaveValue(
+    "Eiche",
+  );
+});
 
 test("PDF drop between two tagged pages preserves both trees and same-named layers", async ({
   page,

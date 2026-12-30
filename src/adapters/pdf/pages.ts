@@ -68,6 +68,64 @@ export function pageEditingRestrictions(
           : "Diese PDF enthält Tags. Sie können PDFs hinzufügen. Verschieben, Drehen und Löschen sind gesperrt."),
   };
 }
+
+// A C2PA manifest describes the source file, not the pages grafted into
+// another PDF. Recognise only a single, unambiguous catalog attachment.
+// Never infer this from a filename or treat it as proof of authenticity.
+function onlyContentCredentials(root: mupdf.PDFObject) {
+  const files = root.get("AF");
+  if (
+    !files.isArray() ||
+    files.length !== 1 ||
+    !root.get("Collection").isNull()
+  )
+    return false;
+  const spec = files.get(0);
+  if (
+    !spec.isIndirect() ||
+    !spec.isDictionary() ||
+    spec.isStream() ||
+    spec.get("Type").asName() !== "Filespec" ||
+    spec.get("AFRelationship").asName() !== "C2PA_Manifest" ||
+    !spec.get("RF").isNull()
+  )
+    return false;
+  const embedded = spec.get("EF");
+  if (!embedded.isDictionary() || embedded.isStream()) return false;
+  const stream = embedded.get("F");
+  if (
+    !stream.isStream() ||
+    stream.get("Type").asName() !== "EmbeddedFile" ||
+    stream.get("Subtype").asName() !== "application/c2pa"
+  )
+    return false;
+  let extra = false;
+  embedded.forEach((file, key) => {
+    if (
+      (key !== "F" && key !== "UF") ||
+      file.asIndirect() !== stream.asIndirect()
+    )
+      extra = true;
+  });
+  if (extra) return false;
+  // /EmbeddedFiles may index the same file. A second entry or a nested
+  // name tree could hide another attachment, so keep rejecting those.
+  const names = root.get("Names");
+  if (names.isNull()) return true;
+  if (!names.isDictionary() || names.isStream()) return false;
+  const tree = names.get("EmbeddedFiles");
+  if (tree.isNull()) return true;
+  if (!tree.isDictionary() || tree.isStream()) return false;
+  const pairs = tree.get("Names");
+  return (
+    tree.get("Kids").isNull() &&
+    pairs.isArray() &&
+    pairs.length === 2 &&
+    pairs.get(0).isString() &&
+    pairs.get(1).asIndirect() === spec.asIndirect()
+  );
+}
+
 function importedDocumentCheck(doc: mupdf.PDFDocument) {
   const { insertReadOnly } = pageEditingRestrictions(doc);
   if (insertReadOnly) throw new Error(insertReadOnly);
@@ -79,12 +137,13 @@ function importedDocumentCheck(doc: mupdf.PDFDocument) {
     throw new Error(
       "PDFs mit dokumentweiten Druck-/Farbprofilen können noch nicht hinzugefügt werden.",
     );
-  if (!root.get("AF").isNull())
+  const credentials = onlyContentCredentials(root);
+  if (!root.get("AF").isNull() && !credentials)
     throw new Error(
       "PDFs mit dokumentweiten Dateianhängen können noch nicht hinzugefügt werden.",
     );
   root.get("Names").forEach((_value, key) => {
-    if (key !== "Dests")
+    if (key !== "Dests" && !(credentials && key === "EmbeddedFiles"))
       throw new Error(
         "Diese PDF enthält zusätzliche Dokumentverzeichnisse (z. B. Anhänge), die noch nicht zusammengeführt werden können.",
       );
@@ -97,6 +156,7 @@ function importedDocumentCheck(doc: mupdf.PDFDocument) {
         if (a.get("Subtype").asName() === "Widget")
           throw new Error(formMessage);
       });
+  return credentials;
 }
 function readNamedDestinations(
   root: mupdf.PDFObject,
@@ -184,12 +244,17 @@ export function prepareImport(
   source: mupdf.PDFDocument,
   at: number,
   name: string,
+  onNotice?: (message: string) => void,
 ) {
-  importedDocumentCheck(source);
+  const credentials = importedDocumentCheck(source);
   pageInfos(source);
   explicitDestinations(source);
   const structure = planStructure(target, source, at);
   const layers = planLayers(target, source, name);
+  if (credentials)
+    onNotice?.(
+      "Der C2PA-Herkunftsnachweis bleibt in der Originaldatei der Beilage.",
+    );
   // Only the disposable source may change during planning. Commit catalog
   // and pages together, sharing a single map and one native undo operation.
   return () =>

@@ -239,7 +239,11 @@ type RecordedOperation = {
 type MultipleIds = {
   action: "paste" | "insert-pdf" | "create-dimension-chain";
 };
-type ImportOptions = { password?: string; confirmed?: boolean };
+type ImportOptions = {
+  password?: string;
+  confirmed?: boolean;
+  onNotice?: (message: string) => void;
+};
 // Drop source credentials with their last live undo operation. The command,
 // page state and PDF data contain no added credentials.
 const importPasswords = new WeakMap<RecordedOperation, string>();
@@ -1155,7 +1159,13 @@ export class AnnotationEditor {
           throw new PdfChallenge("protection");
         if (count + source.countPages() > 2000)
           throw new Error("Zusammen sind maximal 2000 Seiten erlaubt.");
-        insert = prepareImport(this.doc, source, c.at, c.name.slice(0, 255));
+        insert = prepareImport(
+          this.doc,
+          source,
+          c.at,
+          c.name.slice(0, 255),
+          options?.onNotice,
+        );
       }
       const before = this.doc.getJournal().position;
       const hadRedo = this.doc.canRedo();

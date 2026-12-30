@@ -3,6 +3,7 @@ import * as m from "mupdf";
 import { expect, it } from "vitest";
 import type { PageCommand } from "../src/core/annotations/model";
 import { AnnotationEditor } from "../src/adapters/pdf/annotations";
+import { withContentCredentials } from "./contentCredentials";
 
 function sample(kind: "attachment" | "form" | "empty" | "signed" | "xfa") {
   const doc = new m.PDFDocument();
@@ -175,6 +176,162 @@ for (const kind of ["form", "empty"] as const)
       }
     },
   );
+it.each([1, 3])(
+  "imports pages with Content Credentials at %i and keeps the original form catalog",
+  (at) => {
+    const original = withContentCredentials(sample("form"), "target");
+    const doc = new m.PDFDocument(original);
+    const editor = new AnnotationEditor(doc, original);
+    const bytes = withContentCredentials(
+      sample("attachment"),
+      "source",
+      (source) => {
+        if (at === 1) source.getTrailer().get("Root").delete("Names");
+      },
+    );
+    try {
+      editor.apply({ action: "insert-pdf", at, bytes, name: "Liste.pdf" });
+      editor.apply({ action: "undo" });
+      expect(doc.countPages()).toBe(3);
+      editor.apply({ action: "redo" });
+      const saved = new m.PDFDocument(editor.export());
+      try {
+        expect(saved.countPages()).toBe(5);
+        expect(
+          saved.findPage(at).get("Contents").readStream().asString(),
+        ).toContain("(A)");
+        const catalog = saved.getTrailer().get("Root");
+        const spec = catalog.get("AF", 0);
+        expect(catalog.get("AF").length).toBe(1);
+        expect(spec.get("EF", "F").readStream().asString()).toBe("target");
+        const names = catalog.get("Names", "EmbeddedFiles", "Names");
+        expect(names.length).toBe(2);
+        expect(names.get(1).asIndirect()).toBe(spec.asIndirect());
+        expect(catalog.get("AcroForm", "Fields", 0, "V").asString()).toBe(
+          "Holz",
+        );
+      } finally {
+        saved.destroy();
+      }
+    } finally {
+      doc.destroy();
+    }
+  },
+);
+
+it("does not attach source credentials to a form without a manifest", () => {
+  const original = sample("form");
+  const doc = new m.PDFDocument(original);
+  try {
+    const editor = new AnnotationEditor(doc, original);
+    editor.apply({
+      action: "insert-pdf",
+      at: 3,
+      name: "Liste.pdf",
+      bytes: withContentCredentials(sample("attachment"), "source"),
+    });
+    const saved = new m.PDFDocument(editor.export());
+    try {
+      expect(saved.countPages()).toBe(5);
+      const root = saved.getTrailer().get("Root");
+      expect(root.get("AF").isNull()).toBe(true);
+      expect(root.get("Names", "EmbeddedFiles").isNull()).toBe(true);
+    } finally {
+      saved.destroy();
+    }
+  } finally {
+    doc.destroy();
+  }
+});
+
+it.each([
+  "ordinary",
+  "wrong MIME type",
+  "missing stream",
+  "malformed name dictionary",
+  "second AF entry",
+  "second named file",
+  "different named file",
+  "nested tree",
+  "second stream",
+  "extra name tree",
+])(
+  "rejects %s even with a Content Credentials filename and retains redo",
+  (kind) => {
+    const original = sample("form");
+    const doc = new m.PDFDocument(original);
+    const editor = new AnnotationEditor(doc, original);
+    const bytes = withContentCredentials(
+      sample("attachment"),
+      "source",
+      (source, spec) => {
+        const root = source.getTrailer().get("Root");
+        const tree = root.get("Names", "EmbeddedFiles");
+        const other = source.addObject({
+          Type: "Filespec",
+          F: source.newString("extra.txt"),
+          EF: {
+            F: source.addStream("more", {
+              Type: "EmbeddedFile",
+              Subtype: "text/plain",
+            }),
+          },
+        });
+        switch (kind) {
+          case "ordinary":
+            spec.put("AFRelationship", "Data");
+            break;
+          case "wrong MIME type":
+            spec.get("EF", "F").put("Subtype", "text/plain");
+            break;
+          case "missing stream":
+            spec.delete("EF");
+            break;
+          case "malformed name dictionary":
+            root.put("Names", source.newString("invalid"));
+            break;
+          case "second AF entry":
+            root.get("AF").push(other);
+            break;
+          case "second named file":
+            tree.get("Names").push(source.newString("extra.txt"));
+            tree.get("Names").push(other);
+            break;
+          case "different named file":
+            tree.get("Names").put(1, other);
+            break;
+          case "nested tree":
+            tree.put("Kids", [
+              { Names: [source.newString("extra.txt"), other] },
+            ]);
+            break;
+          case "second stream":
+            spec.get("EF").put("UF", source.addStream("other", {}));
+            break;
+          case "extra name tree":
+            root.get("Names").put("JavaScript", { Names: [] });
+            break;
+        }
+      },
+    );
+    try {
+      const cmd = { action: "insert-pdf" as const, at: 1, name: "Liste.pdf" };
+      editor.apply({ ...cmd, bytes: sample("attachment") });
+      editor.apply({ action: "undo" });
+      const before = editor.state();
+      expect(() => editor.apply({ ...cmd, bytes })).toThrow(
+        /Dateianhängen|Dokumentverzeichnisse/,
+      );
+      expect(editor.state()).toEqual(before);
+      expect(doc.countPages()).toBe(3);
+      editor.apply({ action: "redo" });
+      expect(doc.countPages()).toBe(5);
+    } finally {
+      doc.destroy();
+    }
+  },
+);
+
 it.each(["signed", "xfa"] as const)("keeps %s targets protected", (kind) => {
   const bytes = sample(kind),
     doc = new m.PDFDocument(bytes);
