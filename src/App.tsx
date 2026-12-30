@@ -82,6 +82,7 @@ import {
   type Point,
   type View,
 } from "./core/viewport";
+import { PdfFormFields } from "./app/PdfFormFields";
 import "./style.css";
 const initial: View = { x: 24, y: 24, scale: 1 };
 const initialBox: Point = { x: 800, y: 600 };
@@ -736,6 +737,13 @@ export default function App() {
       // A click outside a menu dismisses it; it must not also draw on the PDF.
       if (document.querySelector(openMenuSelector)) return;
       if (!current.current.pages.length) return;
+      if (
+        e.button === 0 &&
+        !space &&
+        e.target instanceof Element &&
+        e.target.closest(".pdf-field")
+      )
+        return;
       if (pencilActive && e.pointerType === "touch") return;
       annotationInput.current.hover(local(e));
       if (e.pointerType === "touch") {
@@ -1013,6 +1021,7 @@ export default function App() {
         textInput.current.word(local(e));
     };
     const context = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest(".pdf-field")) return;
       // The touch timer arbitrates the hold alongside scroll, drag, and pinch.
       if (
         pencilActive ||
@@ -1768,6 +1777,42 @@ export default function App() {
                       selection={pdfText.selection}
                     />
                   )}
+                  {annotation.tool === "select" &&
+                    !annotation.formDirty &&
+                    annotation.state.form?.widgets[p.id] && (
+                      <PdfFormFields
+                        fields={annotation.state.form.widgets[p.id]}
+                        page={i}
+                        info={p}
+                        pending={annotation.pendingField}
+                        change={annotation.changeField}
+                        reveal={(rect) => {
+                          const viewport =
+                            stage.current?.getBoundingClientRect();
+                          if (!viewport) return;
+                          const dx =
+                            rect.left < viewport.left ||
+                            rect.right > viewport.right
+                              ? viewport.left +
+                                viewport.width / 2 -
+                                (rect.left + rect.width / 2)
+                              : 0;
+                          const dy =
+                            rect.top < viewport.top ||
+                            rect.bottom > viewport.bottom
+                              ? viewport.top +
+                                viewport.height / 2 -
+                                (rect.top + rect.height / 2)
+                              : 0;
+                          if (dx || dy)
+                            updateView((v) => ({
+                              ...v,
+                              x: v.x + dx,
+                              y: v.y + dy,
+                            }));
+                        }}
+                      />
+                    )}
                   <AnnotationOverlay
                     editor={annotation}
                     info={p}
@@ -1873,6 +1918,7 @@ export default function App() {
             {textMode && (pdfText.pending || pdfText.notice) && !annotation.busy
               ? `${annotation.unsaved ? " · " : ""}${pdfText.pending ? "Textauswahl wird vorbereitet …" : pdfText.notice}`
               : ""}
+            {!annotation.busy && annotation.state.form?.warning}
             {!textMode && annotation.notice && !annotation.busy
               ? `${annotation.unsaved ? " · " : ""}${annotation.notice}`
               : ""}

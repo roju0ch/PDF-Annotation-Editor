@@ -1,3 +1,4 @@
+import { formWidgets, setField } from "./forms";
 import { readArea, writeArea } from "./area";
 import {
   dimensionChain,
@@ -240,6 +241,26 @@ type MultipleIds = {
 };
 export class AnnotationEditor {
   readonly readOnly: string | null;
+  private form: EditorState["form"];
+  private formRestriction() {
+    return (
+      this.readOnly ??
+      (this.doc.hasPermission("form")
+        ? null
+        : "Diese PDF erlaubt das Ausfüllen nicht.")
+    );
+  }
+  private refreshForm() {
+    try {
+      this.form = formWidgets(this.doc, this.formRestriction());
+    } catch {
+      this.form = {
+        widgets: {},
+        warning:
+          "Formularfelder konnten nicht sicher gelesen werden. Nur Anzeige.",
+      };
+    }
+  }
   private sequence = 0;
   private history = [0];
   private saved = 0;
@@ -249,7 +270,9 @@ export class AnnotationEditor {
     private original: Uint8Array<ArrayBuffer>,
   ) {
     this.readOnly = protectedReason(doc);
+    doc.disableJS();
     doc.enableJournal();
+    this.refreshForm();
   }
   state(): EditorState {
     const j = this.doc.getJournal();
@@ -264,6 +287,7 @@ export class AnnotationEditor {
       dirty: (this.history[j.position] ?? 0) !== this.saved,
       canUndo: this.doc.canUndo(),
       canRedo: this.doc.canRedo(),
+      form: this.form,
       canPrint: this.doc.hasPermission("print"),
       ocrReadOnly: ocrRestriction(this.doc, this.readOnly),
       readOnly: this.readOnly,
@@ -425,6 +449,7 @@ export class AnnotationEditor {
     if (c.action === "undo" || c.action === "redo") {
       if (c.action === "undo" && this.doc.canUndo()) this.doc.undo();
       if (c.action === "redo" && this.doc.canRedo()) this.doc.redo();
+      if (this.form) this.refreshForm();
       return null;
     }
     if (
@@ -482,9 +507,24 @@ export class AnnotationEditor {
       };
       const beforePosition = this.doc.getJournal().position;
       const hadRedo = this.doc.canRedo();
-      this.doc.beginOperation(c.action);
+      const last = this.operations[beforePosition - 1]?.command;
+      // Keep consecutive keystrokes in one undo step, but never modify a
+      // saved revision or a redo branch. Replay stores just the final value.
+      const continued =
+        c.action === "set-field" &&
+        c.session !== undefined &&
+        !hadRedo &&
+        this.history[beforePosition] !== this.saved &&
+        last?.action === "set-field" &&
+        last.widget === c.widget &&
+        last.session === c.session;
+      if (continued) this.doc.beginImplicitOperation();
+      else this.doc.beginOperation(c.action);
       try {
-        if (c.action === "set-scale") {
+        if (c.action === "set-field") {
+          setField(this.doc, p, c, this.formRestriction());
+          id = null;
+        } else if (c.action === "set-scale") {
           setPageScale(this.doc, p.getObject(), c.scale);
           id = null;
         } else if (c.action === "create-area") {
@@ -930,9 +970,10 @@ export class AnnotationEditor {
           }
         }
         this.doc.endOperation();
+        if (c.action === "set-field") this.refreshForm();
         this.record(
           c,
-          beforePosition,
+          continued ? beforePosition - 1 : beforePosition,
           Array.isArray(id)
             ? [...id]
             : (c.action === "create" ||
@@ -1089,6 +1130,7 @@ export class AnnotationEditor {
     ids: Map<number, number>,
   ) {
     const command = structuredClone(operation.command);
+    if (command.action === "set-field") delete command.session;
     if ("id" in command) command.id = ids.get(command.id) ?? command.id;
     if (command.action === "move" || command.action === "delete-many")
       command.ids = command.ids.map((id) => ids.get(id) ?? id);
