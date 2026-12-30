@@ -201,7 +201,8 @@ test("wheel scrolls on both axes regardless of the old profile, and replacement 
   await page
     .getByLabel("PDF öffnen", { exact: true })
     .setInputFiles("artifacts/encrypted.pdf");
-  await expect(page.getByRole("alert")).toContainText("Passwortgeschützte");
+  await expect(page.getByLabel("Öffnungspasswort")).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(page.getByLabel("PDF-Seite 1")).toHaveAttribute(
     "data-rendered",
     "true",

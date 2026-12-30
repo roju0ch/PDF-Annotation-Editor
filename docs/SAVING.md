@@ -1,5 +1,28 @@
 # PDFs speichern
 
+## Geschützte Dokumente
+
+Der Editor verarbeitet die PDF lokal. Beim Öffnen über Dateiauswahl, Drag-and-drop oder eine externe App wird zunächst der Zugriff ohne Eingabe geprüft. Ist ein Öffnungspasswort nötig, bleibt die bisherige Datei bis zum erfolgreichen Wechsel samt Änderungen erhalten. Auch für Beilagen gilt die lokale Passwortabfrage. Das Passwort wird nur im Speicher für die jeweilige Sitzung verwendet. Beim Dokumentwechsel und Schliessen wird der PDF-Worker beendet. Es gibt keine Passwortverwaltung und keine Begleitdatei.
+
+| Aktion | Voraussetzung |
+| --- | --- |
+| Eigene Markierungen bearbeiten, rückgängig machen und wiederholen | Eine lesbare PDF |
+| Bestehende Kommentare ändern und eigene Markierungen nativ speichern | Kommentieren erlaubt, keine Signatur- oder Objektsperre |
+| Formulare ausfüllen | Ausfüllen oder Kommentieren erlaubt und Feld beschreibbar |
+| Text auswählen, kopieren oder durchsuchen | Kopieren erlaubt |
+| OCR übernehmen | Kopieren und Inhaltsbearbeitung erlaubt |
+| Seitenoperationen | Zusammenstellen oder Bearbeiten erlaubt, zusätzlich gelten die [Strukturregeln](PAGE_ORGANIZER.md) |
+| Seiten entnehmen | Kopieren in der Quelldatei erlaubt |
+| Druckkopie erzeugen | Drucken erlaubt |
+
+Bei Eigentümerzugriff gelten alle PDF-Berechtigungen. Signaturfelder, Zertifizierungsrechte und individuelle Objektsperren bleiben massgeblich. Eine geschützte Beilage wird erst nach Bestätigung in das Ziel aufgenommen. In einer ungeschützten Zieldatei sind die eingefügten Seiten ohne Passwort lesbar.
+
+**Native Kopie.** Bei einer verschlüsselten PDF schlägt **PDF speichern unter …** einen Namen mit `_annotiert.pdf` vor. Wählen Sie einen neuen Speicherort oder Namen. Die App übergibt keinen Auftrag zum Ersetzen der Quelldatei. Eine im Systemdialog ausdrücklich bestätigte Überschreibung lässt sich bei einer Browserdatei ohne Pfadangabe nicht zuverlässig verhindern. Die Prüfung vor dem Speichern öffnet den Export erneut und vergleicht Anmeldung, Verschlüsselungseintrag, Dokument-ID und Seitenzahl. Scheitert sie, gibt der Editor keine Datei aus. Auch wenn das Ausfüllen oder Zusammenstellen separat erlaubt ist, lässt sich eine Sitzung mit gesperrten Markierungen nicht nativ exportieren. In diesem Fall zuerst die erlaubten Änderungen sichern oder die lokalen Markierungen rückgängig machen. Eine neue Seitenkalibrierung gilt ohne Recht zur Inhaltsbearbeitung nur für die Sitzung.
+
+**Druckausgabe.** Für verschlüsselte und signaturgeschützte PDFs erscheint vor dem Druck ein Hinweis. Das Druckbild enthält die sichtbare Blattfläche in Originalgrösse, druckbare Kommentare und Formularwerte. Eigene Haftnotizen erhalten eine Textbeschriftung. Die Druckkopie enthält weder auswählbare Originaltexte noch interaktive PDF-Objekte, Passwortschutz oder Signaturen. Die Druckfunktion arbeitet unabhängig vom Bildschirmzoom. Das Druckbild ist auf 150 dpi begrenzt, bei freigegebenem Qualitätsdruck auf 300 dpi. Pro Seite gelten zusätzlich 8.192 Pixel je Kante und 16 Megapixel, für die gesamte Ausgabe 120 Megapixel und 150 MiB. Zu grosse Dokumente oder Notiztexte lösen eine Fehlermeldung aus. Bei Abbruch bleiben die Änderungen ungesichert und bearbeitbar. Die Verfügbarkeit eines PDF-Druckers hängt vom Gerät ab.
+
+**Prüfbeispiele.** `npm test` erstellt mit MuPDF synthetische Dateien unter `artifacts/`. Für `protected-password.pdf` lautet das Öffnungspasswort `reader-test`. Die Datei `protected-no-password.pdf` lässt sich ohne Eingabe öffnen. Beide erlauben Kommentare und sperren Inhaltsbearbeitung sowie Druck. In `print-protected-4.pdf` sind die rote Linie und die Notiz «Plan prüfen» auf einem um 90 Grad gedrehten Blatt zu sehen. In `printed-form.pdf` steht «Bürste» in beiden Namensfeldern. Die Ausgabe in Acrobat Reader, macOS Vorschau und auf dem gewünschten Drucker bei 100 % prüfen.
+
 ## Installierte Apps: Android, Windows, macOS und Linux
 
 Das Downloadsymbol heißt in installierten Apps **PDF speichern unter …**. Auch Strg/Cmd+S öffnet diesen Ablauf. Zunächst wird eine neue, native PDF mit den aktuellen Annotationen erzeugt. Anschließend erscheint der Dateidialog des Betriebssystems; dort werden Ordner und Dateiname gewählt. Der Dialog schlägt den Namen der geöffneten PDF vor, zum Beispiel `Baugesuch.pdf`. Nach bestätigtem „Speichern unter“ zeigt das Fenster den gewählten Namen an und schlägt ihn beim nächsten Speichern vor.

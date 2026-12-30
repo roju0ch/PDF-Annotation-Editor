@@ -223,7 +223,15 @@ describe("native annotation editor", () => {
     try {
       const e = new AnnotationEditor(doc, new Uint8Array(bytes.asUint8Array()));
       expect(e.state().readOnly).toContain("Signatur");
-      expect(() => create(e, "Ink")).toThrow();
+      expect(e.state().localAnnotations).toBe(true);
+      const foreign = e.list(0)[0];
+      expect(foreign.editable).toBe(false);
+      expect(() =>
+        e.apply({ action: "delete", page: 0, id: foreign.id }),
+      ).toThrow();
+      const local = create(e, "Ink");
+      expect(e.list(0).find((a) => a.id === local)?.editable).toBe(true);
+      expect(e.state().canExport).toBe(false);
       expect(() => e.export()).toThrow();
     } finally {
       doc.destroy();
@@ -655,10 +663,15 @@ it.each([0, 4])(
       const doc = new mupdf.PDFDocument(bytes);
       try {
         const editor = new AnnotationEditor(doc, bytes);
-        expect(editor.state().readOnly).toBeTruthy();
+        expect(editor.state().localAnnotations).toBe(true);
+        expect(editor.state().canExport).toBe(false);
         expect(editor.state().canPrint).toBe(Boolean(permissions));
-        if (permissions) expect(editor.printCopy()).toEqual(bytes);
-        else
+        if (permissions) {
+          const print = new mupdf.PDFDocument(editor.printCopy());
+          expect(print.countPages()).toBe(doc.countPages());
+          expect(print.getTrailer().get("Encrypt").isNull()).toBe(true);
+          print.destroy();
+        } else
           expect(() => editor.printCopy()).toThrow("erlaubt das Drucken nicht");
       } finally {
         doc.destroy();

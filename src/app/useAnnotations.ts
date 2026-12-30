@@ -57,6 +57,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import type { AskPdfAccess } from "./PdfAccessDialog";
 import type { PdfClient } from "../adapters/pdf/client";
 import type { PageInfo } from "../adapters/pdf/types";
 import {
@@ -170,7 +171,9 @@ export function useAnnotations(
   invalidate: (structural?: boolean) => void,
   onError: (s: string) => void,
   onPagesChange: (pages: PageInfo[], focusPage?: number) => void,
+  askPdfAccess: AskPdfAccess,
 ) {
+  const [savedCopy, setSavedCopy] = useState(false);
   const [pendingField, setPendingField] = useState<FieldChange | null>(null);
   const [state, setState] = useState(empty),
     [tool, setTool] = useState<Tool>("select"),
@@ -397,6 +400,7 @@ export function useAnnotations(
     freeTextRef.current = null;
     setFreeTextDraft(null);
     editError.current = null;
+    setSavedCopy(false);
     setPendingField(null);
     setState(next);
     setItems([]);
@@ -498,7 +502,26 @@ export function useAnnotations(
       setBusy(true);
       setNotice("");
       try {
-        const r = await c.request({ type: "edit", command });
+        let r = await c.request({ type: "edit", command });
+        let password: string | undefined;
+        while (r.challenge && command.action === "insert-pdf") {
+          const confirmProtection = r.challenge === "protection";
+          const answer = await askPdfAccess(
+            confirmProtection
+              ? "protection"
+              : password === undefined
+                ? "password"
+                : "retry",
+          );
+          if (answer === null || token !== epoch.current) return;
+          if (!confirmProtection) password = answer;
+          r = await c.request({
+            type: "edit",
+            command,
+            password,
+            confirmed: confirmProtection,
+          });
+        }
         if (token !== epoch.current) return;
         setState(r.editor!);
         if (r.pages) {
@@ -543,7 +566,15 @@ export function useAnnotations(
         }
       }
     },
-    [client, invalidate, onError, onPagesChange, showDraft, undoPoint],
+    [
+      askPdfAccess,
+      client,
+      invalidate,
+      onError,
+      onPagesChange,
+      showDraft,
+      undoPoint,
+    ],
   );
   async function insertPdf(file: File, at: number) {
     if (
@@ -610,6 +641,11 @@ export function useAnnotations(
       .querySelectorAll<HTMLElement>(".compact-menu:popover-open")
       .forEach((menu) => menu.hidePopover());
     try {
+      if (
+        (current.current.state.encrypted || current.current.state.readOnly) &&
+        (await askPdfAccess("print")) === null
+      )
+        return;
       const status = await printPdf(
         async () => {
           const reply = await c.request({ type: "print-copy" });
@@ -617,7 +653,9 @@ export function useAnnotations(
             throw new Error("Der Druckvorgang wurde unterbrochen.");
           return reply.bytes;
         },
-        file.fileName,
+        current.current.state.encrypted || current.current.state.readOnly
+          ? file.fileName.replace(/\.pdf$/i, "") + "_Druck.pdf"
+          : file.fileName,
         current.current.layout.pages.length,
       );
       const messages: Record<PrintStatus, string> = {
@@ -642,11 +680,21 @@ export function useAnnotations(
         setBusy(false);
       }
     }
-  }, [client, file.fileName, onError]);
+  }, [askPdfAccess, client, file.fileName, onError]);
+  const saveName =
+    state.encrypted && !savedCopy
+      ? file.fileName.replace(/\.pdf$/i, "") + "_annotiert.pdf"
+      : file.fileName;
   const save = useCallback(
     async (options?: SaveOptions) => {
       const c = client.current;
-      if (!c || lock.current || current.current.state.readOnly) return;
+      if (
+        !c ||
+        lock.current ||
+        current.current.state.readOnly ||
+        current.current.state.canExport === false
+      )
+        return;
       if (draftRef.current?.kind === "dimension") {
         onError("Bitte die Bemassung zuerst platzieren oder abbrechen.");
         return;
@@ -670,9 +718,9 @@ export function useAnnotations(
         if (token !== epoch.current) return;
         const result = await savePdf(
           r.bytes!,
-          options?.fileName ?? file.fileName,
-          file.sourceId,
-          options?.replaceOriginal,
+          options?.fileName ?? saveName,
+          current.current.state.encrypted ? undefined : file.sourceId,
+          !current.current.state.encrypted && options?.replaceOriginal,
         );
         if (token !== epoch.current) return;
         if (result.status === "cancelled") {
@@ -690,6 +738,7 @@ export function useAnnotations(
           return;
         }
         savedFileName = result.fileName;
+        setSavedCopy(true);
         onSaved({ fileName: result.fileName, sourceId: result.sourceId });
         const ack = await c.request({
           type: "ack-export",
@@ -717,7 +766,7 @@ export function useAnnotations(
         }
       }
     },
-    [client, file, onError, onSaved],
+    [client, file, onError, onSaved, saveName],
   );
   const closeContext = useCallback(() => {
     contextRef.current = null;
@@ -732,7 +781,6 @@ export function useAnnotations(
       cur.tool !== "select" ||
       lock.current ||
       cur.formDirty ||
-      cur.state.readOnly ||
       freeTextRef.current ||
       cur.selection.length !== 1
     )
@@ -894,13 +942,16 @@ export function useAnnotations(
         !store ||
         lock.current ||
         cur.formDirty ||
-        cur.state.readOnly ||
         !cur.selection.length
       )
         return;
       const ids = cur.selection.filter((id) =>
         cur.items.some(
-          (a) => a.id === id && a.page === cur.layout.page && a.editable,
+          (a) =>
+            a.id === id &&
+            a.page === cur.layout.page &&
+            a.editable &&
+            a.copyable !== false,
         ),
       );
       if (ids.length !== cur.selection.length) return;
@@ -968,7 +1019,6 @@ export function useAnnotations(
     if (
       lock.current ||
       cur.formDirty ||
-      cur.state.readOnly ||
       !cur.selection.length ||
       !cur.selection.every((id) =>
         cur.items.some(
@@ -993,7 +1043,7 @@ export function useAnnotations(
   }, [closeContext, edit, showDraft]);
   const selectAll = useCallback(() => {
     const cur = current.current;
-    if (lock.current || cur.formDirty || cur.state.readOnly) return;
+    if (lock.current || cur.formDirty) return;
     showDraft(null);
     closeContext();
     setTool("select");
@@ -1025,7 +1075,6 @@ export function useAnnotations(
       !destination ||
       lock.current ||
       cur.formDirty ||
-      cur.state.readOnly ||
       token !== epoch.current
     )
       return;
@@ -1090,13 +1139,7 @@ export function useAnnotations(
   }
   function chooseImage() {
     const at = insertionTarget();
-    if (
-      !at ||
-      lock.current ||
-      current.current.formDirty ||
-      current.current.state.readOnly
-    )
-      return;
+    if (!at || lock.current || current.current.formDirty) return;
     imageDestination.current = { ...at, epoch: epoch.current };
     closeContext();
     document
@@ -1115,13 +1158,7 @@ export function useAnnotations(
   async function paste(image?: Blob) {
     const cur = current.current,
       store = clipboard.current;
-    if (
-      !store ||
-      lock.current ||
-      cur.formDirty ||
-      cur.state.readOnly ||
-      !cur.layout.pages.length
-    )
+    if (!store || lock.current || cur.formDirty || !cur.layout.pages.length)
       return;
     const target = insertionTarget();
     if (!target) return;
@@ -1188,7 +1225,6 @@ export function useAnnotations(
     if (
       cur.tool !== "select" ||
       cur.formDirty ||
-      cur.state.readOnly ||
       !at ||
       at.page !== cur.layout.page
     )
@@ -1600,13 +1636,7 @@ export function useAnnotations(
   }
   function begin(p: Point, touchSelect?: "tap" | "drag" | "probe-drag") {
     const cur = current.current;
-    if (
-      lock.current ||
-      cur.state.readOnly ||
-      cur.formDirty ||
-      freeTextRef.current
-    )
-      return false;
+    if (lock.current || cur.formDirty || freeTextRef.current) return false;
     if (cur.tool === "pdfText") return false;
     const canStartOutside =
       cur.tool === "marquee" ||
@@ -1991,7 +2021,6 @@ export function useAnnotations(
       contextMenu?.mode === "selection" &&
       !busy &&
       !formDirty &&
-      !state.readOnly &&
       selection.length === 1 &&
       items.some(
         (a) =>
@@ -2021,6 +2050,10 @@ export function useAnnotations(
     chooseImage,
     pasteImage,
     copySelection,
+    canCopySelection:
+      selection.length > 0 &&
+      (state.canCopy !== false ||
+        selection.every((id) => items.some((a) => a.id === id && a.copyable))),
     deleteSelection,
     paste,
     selectAll,
@@ -2055,6 +2088,7 @@ export function useAnnotations(
     reset,
     edit,
     save,
+    saveName,
     print,
     gesture: {
       tool,

@@ -77,6 +77,7 @@ export async function nativeSaveBridge(
   platform: NativePlatform = "android",
   initialOpens: NativeOpenRequest[] = [],
   nativeWindow?: NativeWindowOptions,
+  expectedPrintPages = 3,
 ) {
   await page.setViewportSize(
     platform === "android" || platform === "ios"
@@ -99,6 +100,7 @@ export async function nativeSaveBridge(
       userAgent,
       initialOpens,
       nativeWindow,
+      expectedPrintPages,
     }) => {
       Object.defineProperty(navigator, "userAgent", {
         value: userAgent,
@@ -393,7 +395,7 @@ export async function nativeSaveBridge(
             if (command === `plugin:${namespace}|print_pdf`) {
               const transfer = state.transactions.at(-1)!;
               if (
-                args.pageCount !== 3 ||
+                args.pageCount !== expectedPrintPages ||
                 transfer.received !== transfer.expected
               )
                 throw Error("Incomplete native print document");
@@ -401,7 +403,8 @@ export async function nativeSaveBridge(
                 if (state.mode === "failure")
                   throw {
                     code: "print-preview-unavailable",
-                    message: "Die Windows-Druckansicht konnte nicht geöffnet werden.",
+                    message:
+                      "Die Windows-Druckansicht konnte nicht geöffnet werden.",
                   };
                 return { status: "preview" };
               }
@@ -451,6 +454,7 @@ export async function nativeSaveBridge(
       userAgent,
       initialOpens,
       nativeWindow,
+      expectedPrintPages,
     },
   );
 }

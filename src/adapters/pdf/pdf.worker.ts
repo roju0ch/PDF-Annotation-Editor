@@ -1,3 +1,4 @@
+import { PdfAccess, PdfChallenge } from "./access";
 import { pageInfos } from "./pages";
 import { TileRasterizer } from "./raster";
 import { findTextMatches, searchBatchSize } from "./search";
@@ -21,16 +22,17 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
       mupdf.emptyStore();
       const candidate = new mupdf.PDFDocument(r.data);
       try {
-        if (candidate.needsPassword())
-          throw new Error(
-            "Passwortgeschützte PDFs werden in diesem Prototyp noch nicht unterstützt.",
-          );
+        const access = new PdfAccess(candidate, r.password);
         if (candidate.wasRepaired())
           throw new Error(
             "Die PDF ist beschädigt und müsste repariert werden. Bitte eine intakte Datei verwenden.",
           );
         pages = pageInfos(candidate);
-        editor = new AnnotationEditor(candidate, new Uint8Array(r.data));
+        editor = new AnnotationEditor(
+          candidate,
+          new Uint8Array(r.data),
+          access,
+        );
         doc = candidate;
         rasterizer = new TileRasterizer(candidate);
       } catch (e) {
@@ -55,7 +57,7 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
       r.type === "search-text" ||
       r.type === "locate-match"
     ) {
-      if (!doc?.hasPermission("copy"))
+      if (!editor?.access.allows("copy"))
         throw new Error(
           r.type === "select-text"
             ? "Diese PDF erlaubt das Kopieren von Text nicht."
@@ -113,7 +115,10 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
       if (!editor) throw new Error("Keine PDF geöffnet.");
       rasterizer?.invalidateAnnotations();
       const before = pages.map((p) => `${p.id}:${p.rotation}`);
-      const selected = editor.apply(r.command);
+      const selected = editor.apply(r.command, {
+        password: r.password,
+        confirmed: r.confirmed,
+      });
       const structural = [
         "rotate-page",
         "reorder-pages",
@@ -279,6 +284,10 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
       }
     }
   } catch (e) {
+    if (e instanceof PdfChallenge) {
+      self.postMessage({ id: r.id, challenge: e.kind } satisfies Reply);
+      return;
+    }
     self.postMessage({
       id: r.id,
       error:

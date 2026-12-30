@@ -116,7 +116,7 @@ export function DocumentDialog({
     const fallback = returnFocus.current;
     dialog.showModal();
     dialog
-      .querySelector<HTMLButtonElement>("button:enabled")
+      .querySelector<HTMLElement>("input:enabled, button:enabled")
       ?.focus({ preventScroll: true });
     return () => {
       if (dialog.open) dialog.close();
@@ -153,7 +153,7 @@ export function DocumentDialog({
         } else if (event.key === "Tab") {
           const controls = [
             ...event.currentTarget.querySelectorAll<HTMLElement>(
-              'button:enabled, [tabindex="0"]',
+              'input:enabled, button:enabled, [tabindex="0"]',
             ),
           ];
           const index = controls.indexOf(document.activeElement as HTMLElement);

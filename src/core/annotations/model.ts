@@ -14,6 +14,7 @@ export type Annotation = {
   rect: PdfRect;
   contents: string;
   editable: boolean;
+  copyable?: boolean;
   color: string;
   width: number;
   fontSize: number;
@@ -136,7 +137,12 @@ export type EditorState = {
   canUndo: boolean;
   canRedo: boolean;
   canPrint: boolean;
+  encrypted?: boolean;
+  canCopy?: boolean;
+  canExport?: boolean;
+  localAnnotations?: boolean;
   ocrReadOnly: string | null;
+  /** Original document restriction. Personal marks can still live in memory. */
   readOnly: string | null;
   form?: { widgets: Record<number, FormWidget[]>; warning?: string };
   partiallyTagged?: boolean;

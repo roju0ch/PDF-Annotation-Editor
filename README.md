@@ -75,6 +75,20 @@ Die [Browser-Vorschau](https://roju0ch.github.io/PDF-Annotation-Editor/) zeigt d
 
 Jede Bemassung bleibt nach dem Speichern und Wiederöffnen einzeln bearbeitbar. Ein neuer Seitenmassstab gilt für künftige Messungen. Vor der Verwendung auf einem Plan mit mehreren Massstäben den betreffenden Ausschnitt prüfen. [PDF-Format, Druck und Prüfbeispiele](docs/DIMENSIONS.md)
 
+### Geschützte PDFs
+
+Beim Öffnen fragt der Editor nur dann nach dem **Öffnungspasswort**, wenn er die Datei sonst nicht lesen kann. Nach einer falschen Eingabe können Sie es erneut versuchen oder abbrechen. Das bisherige Dokument bleibt dabei geöffnet. Ein Bearbeitungspasswort wird nie angefordert.
+
+| Was die Datei erlaubt | So geben Sie Ihre Markierungen weiter |
+| --- | --- |
+| Kommentieren | **PDF speichern unter …** schlägt etwa `Plan_annotiert.pdf` vor. Die Kopie enthält native, weiter bearbeitbare Annotationen und behält Verschlüsselung und PDF-Rechte. |
+| Nur Drucken für die eigenen Markierungen | **Mit Annotationen als PDF drucken …** erzeugt nach Bestätigung ein Druckbild. Im Druckdialog, falls verfügbar, die PDF-Ausgabe und **100 % / Tatsächliche Größe** wählen. Die Druckausgabe ist unverschlüsselt. Markierungen und Formularwerte sind darin sichtbar und fest mit der Seite verbunden. |
+| Weder Kommentieren noch Drucken | Eigene Markierungen lassen sich während dieser Sitzung bearbeiten. Beim Schliessen gehen sie verloren. |
+
+Bei Signaturfeldern oder Zertifizierungsrechten bleibt die Original-PDF für Änderungen gesperrt. Eigene Markierungen stehen in der Sitzung und bei erlaubtem Druck auf der Druckkopie zur Verfügung. Diese Kopie trägt keine digitale Signatur. Ein Druckauftrag bestätigt keine Speicherung.
+
+Für Seiten, Formularfelder, Textauswahl, Suche und OCR prüft der Editor die jeweiligen Rechte. Eine verschlüsselte Beilage übernimmt nach Rückfrage den Schutz des Zieldokuments. [Speichern, Berechtigungen und Grenzen](docs/SAVING.md#geschützte-dokumente)
+
 ### Dokument drucken
 
 Im Menü **Ansicht und Navigation** (Seitenzahl und Zoom) **Dokument drucken …** wählen oder **Strg+P** bzw. **⌘P** drücken. Die Druckkopie enthält die aktuelle Seitenreihenfolge, Drehungen und druckbaren Annotationen einschließlich ungesicherter Änderungen. Offene Text- oder Eigenschaftsentwürfe zuerst übernehmen oder verwerfen. Bei schreibgeschützten PDFs entscheidet die Druckberechtigung des Dokuments.
@@ -181,7 +195,7 @@ Große Pläne werden mit einer Ganzseitenvorschau und scharf nachgeladenen, sich
 - `src/adapters/pdf/`: MuPDF-WASM im Worker; expliziter Start-Handshake, 30-Sekunden-Zeitlimit und Freigabe nativer Objekte. PDF-JavaScript wird nicht aktiviert, Links werden nicht ausgeführt.
 - `src/App.tsx` und `src/app/usePdfRaster.ts`: sofortige CSS-Transformation beim Navigieren; nach 100 ms Ruhe werden sichtbare Detailkacheln nachgeladen. Annotationsänderungen aktualisieren ausschließlich die native Annotationsdarstellung über dem erhaltenen Hintergrund.
 - Limits: 100 MB pro Datei, 2000 Seiten, 20000 PDF-Punkte pro Seitenkante. Detailkacheln sind auf 1024 × 1024 Pixel begrenzt; Zoom erhöht ihre Auflösung. [Separate Raster- und Cachebudgets](docs/RENDERING.md) begrenzen den Parser-/WebView-Gesamtspeicher nicht vollständig.
-- Passwortgeschützte, reparaturbedürftige oder unbrauchbare PDFs zeigen eine Fehlermeldung. Dokumente mit Signaturfeldern/Zertifizierungsrechten oder Verschlüsselung werden nicht bearbeitet. Individuell gesperrte Annotationen sowie komplexe FreeText-RichText-/Callout-Objekte bleiben schreibgeschützt. Signaturvalidierung, Recovery und direktes Überschreiben sind noch nicht enthalten.
+- Reparaturbedürftige oder unbrauchbare PDFs zeigen eine Fehlermeldung. Bei verschlüsselten PDFs prüft der Editor die Rechte nach der lokalen Anmeldung und verifiziert den Schutz der exportierten Kopie beim Wiederöffnen. Individuell gesperrte Annotationen sowie komplexe FreeText-RichText-/Callout-Objekte bleiben schreibgeschützt. Signaturvalidierung, Recovery und direktes Überschreiben sind noch nicht enthalten.
 - `src/adapters/pdf/annotations.ts`: native Annotationen und MuPDF-Undo-Journal; Export durch Replay aktiver Änderungen auf Originalbytes, dann einmaliges inkrementelles Schreiben und Wiederöffnungsprüfung. Das Exportlimit beträgt 150 MB.
 - `src/core/annotations/`: Koordinatenmodell in unrotierten PDF-Punkten und geometrische Kreis-/Segment-Schnittberechnung. `src/app/`: Editorzustand, Werkzeugleiste, Eigenschaften und temporäre Auswahl-/Zeichenanzeige. Gespeicherte Annotationen werden genau einmal durch MuPDF gerendert.
 
