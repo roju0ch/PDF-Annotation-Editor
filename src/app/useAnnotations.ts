@@ -599,12 +599,18 @@ export function useAnnotations(
         bytes,
         name: file.name,
       });
-      if (result)
+      if (result) {
+        const hints = [result.importNotice];
+        if (result.editor?.partiallyTagged)
+          hints.push(
+            "Die Tags für Screenreader sind möglicherweise unvollständig.",
+          );
         setNotice(
-          result.editor?.partiallyTagged
-            ? "PDF hinzugefügt. Die Tags für Screenreader sind möglicherweise unvollständig."
-            : "PDF hinzugefügt. Rückgängig entfernt alle eingefügten Seiten gemeinsam.",
+          "PDF hinzugefügt. " +
+            (hints.filter(Boolean).join(" ") ||
+              "Rückgängig entfernt alle eingefügten Seiten gemeinsam."),
         );
+      }
       return !!result;
     } catch (error) {
       if (token === epoch.current)

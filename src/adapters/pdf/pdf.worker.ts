@@ -115,9 +115,13 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
       if (!editor) throw new Error("Keine PDF geöffnet.");
       rasterizer?.invalidateAnnotations();
       const before = pages.map((p) => `${p.id}:${p.rotation}`);
+      let importNotice: string | undefined;
       const selected = editor.apply(r.command, {
         password: r.password,
         confirmed: r.confirmed,
+        onNotice: (message) => {
+          importNotice = message;
+        },
       });
       const structural = [
         "rotate-page",
@@ -144,6 +148,7 @@ self.onmessage = ({ data: r }: MessageEvent<Request>) => {
         ...(changed
           ? {
               pages,
+              importNotice,
               focusPage:
                 r.command.action === "insert-pdf" ? r.command.at : undefined,
             }

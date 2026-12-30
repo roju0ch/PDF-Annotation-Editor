@@ -103,6 +103,7 @@ export type Reply = {
   bytes?: Uint8Array<ArrayBuffer>;
   id: number;
   challenge?: "password" | "protection";
+  importNotice?: string;
   error?: string;
   pages?: PageInfo[];
   focusPage?: number;
