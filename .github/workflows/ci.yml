@@ -44,6 +44,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:release
       - run: python3 scripts/release/verify-associations.test.py
+      - run: python3 scripts/release/test-desktop-windows.test.py
       - run: npm test
       - run: npm run poc
       - run: npx playwright install --with-deps chromium firefox

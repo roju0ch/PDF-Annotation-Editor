@@ -7,6 +7,7 @@ window, or expose a production command channel. The diagnostic executable is
 built separately from the regular installers.
 """
 
+import errno
 import json
 import os
 import pathlib
@@ -21,6 +22,23 @@ import unicodedata
 
 def escaped(value):
     return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def read_report(path):
+    # The native probe publishes snapshots by renaming a temporary file.
+    # Windows can briefly deny access during replacement. Bound the wait to
+    # half a second and preserve the original error for a persistent denial.
+    retries = 10 if sys.platform == "win32" else 0
+    while True:
+        try:
+            contents = path.read_text(encoding="utf-8")
+            break
+        except PermissionError as error:
+            if error.errno != errno.EACCES or not retries:
+                raise
+            retries -= 1
+            time.sleep(0.05)
+    return json.loads(contents)
 
 
 def one_page_pdf(path):
@@ -179,7 +197,7 @@ def run(app):
             deadline = time.monotonic() + 45
             while time.monotonic() < deadline:
                 try:
-                    value = json.loads(report.read_text(encoding="utf-8"))
+                    value = read_report(report)
                     if value.get("schemaVersion") != 1:
                         raise RuntimeError("Unexpected native window report schema")
                     pid = value.get("pid")
@@ -269,7 +287,7 @@ def run(app):
                 deadline = time.monotonic() + 40
                 while not resize_report.exists() and time.monotonic() < deadline:
                     time.sleep(0.1)
-                outcome = json.loads(resize_report.read_text(encoding="utf-8"))
+                outcome = read_report(resize_report)
                 if "error" in outcome:
                     raise RuntimeError(outcome["error"])
                 print("::notice title=WKWebView PDF resize::" + json.dumps(outcome))
@@ -277,7 +295,7 @@ def run(app):
             deadline = time.monotonic() + 60
             while not editor_report.exists() and time.monotonic() < deadline:
                 time.sleep(0.1)
-            editor = json.loads(editor_report.read_text(encoding="utf-8"))
+            editor = read_report(editor_report)
             if editor.get("passed") is not True:
                 raise RuntimeError(editor.get("error", "Missing editor probe result"))
             print("::notice title=Native annotation clipboard::Copied one note, cut a mixed group back and verified independent undo in two desktop windows.")

@@ -1,13 +1,11 @@
+import type { PdfAccess } from "./access";
 import * as mupdf from "mupdf";
 import type { OcrWord } from "../../core/annotations/model";
 import type { OcrImage } from "./types";
 
-export function ocrRestriction(
-  doc: mupdf.PDFDocument,
-  readOnly: string | null,
-) {
+export function ocrRestriction(access: PdfAccess, readOnly: string | null) {
   if (readOnly) return readOnly;
-  return doc.hasPermission("copy") && doc.hasPermission("edit")
+  return access.allows("copy") && access.allows("edit")
     ? null
     : "Für die Texterkennung muss die PDF Kopieren und Bearbeiten erlauben.";
 }

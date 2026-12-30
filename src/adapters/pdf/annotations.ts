@@ -1,3 +1,6 @@
+import { PdfAccess, PdfChallenge } from "./access";
+import { printRaster } from "./print";
+import { formWidgets, setField } from "./forms";
 import { readArea, writeArea } from "./area";
 import {
   dimensionChain,
@@ -105,11 +108,9 @@ function checkRect(r: PdfRect) {
 }
 function protectedReason(doc: mupdf.PDFDocument): string | null {
   const trailer = doc.getTrailer();
-  if (!trailer.get("Encrypt").isNull() || !doc.hasPermission("annotate"))
-    return "Diese PDF ist verschlüsselt oder schreibgeschützt. Nur Ansicht.";
   const root = trailer.get("Root");
   if (!root.get("Perms").isNull())
-    return "Diese PDF enthält Signatur- oder Zertifizierungsrechte. Nur Ansicht.";
+    return "Diese PDF enthält Signatur- oder Zertifizierungsrechte.";
   const seen = new Set<number>();
   let count = 0;
   const signature = (fields: mupdf.PDFObject, depth = 0): boolean => {
@@ -128,7 +129,7 @@ function protectedReason(doc: mupdf.PDFDocument): string | null {
     return false;
   };
   return signature(root.get("AcroForm", "Fields"))
-    ? "Diese PDF enthält ein Signaturfeld. Nur Ansicht; Signaturen werden nicht verändert."
+    ? "Diese PDF enthält ein Signaturfeld."
     : null;
 }
 // MuPDF regenerates a Stamp appearance on update, resetting its Matrix. Reapply
@@ -238,8 +239,74 @@ type RecordedOperation = {
 type MultipleIds = {
   action: "paste" | "insert-pdf" | "create-dimension-chain";
 };
+type ImportOptions = { password?: string; confirmed?: boolean };
+// Drop source credentials with their last live undo operation. The command,
+// page state and PDF data contain no added credentials.
+const importPasswords = new WeakMap<RecordedOperation, string>();
 export class AnnotationEditor {
+  private readonly own = new Set<number>();
+  // Never grant an imported or pre-existing object ownership through a stale
+  // reference when the user undoes a creation and branches the native journal.
+  private refreshOwn() {
+    this.own.clear();
+    const position = this.doc.getJournal().position;
+    for (const op of this.operations.slice(0, position)) {
+      if (op.command.action !== "insert-pdf")
+        for (const id of op.createdIds) this.own.add(id);
+    }
+  }
+  private pageRestriction() {
+    return (
+      this.readOnly ??
+      (this.access.allows("assemble") || this.access.allows("edit")
+        ? null
+        : "Diese PDF erlaubt keine Seitenbearbeitung.")
+    );
+  }
+  private canExport(position: number) {
+    if (this.readOnly) return false;
+    if (this.access.allows("annotate")) return true;
+    // A form-only or assembly-only grant is independent of commenting. Do not
+    // quietly omit local marks, or write them with an unrelated permission.
+    const active = this.operations.slice(0, position);
+    return (
+      (active.length > 0 ||
+        this.access.allows("form") ||
+        this.access.allows("assemble") ||
+        this.access.allows("edit")) &&
+      active.every(({ command }) =>
+        [
+          "insert-pdf",
+          "rotate-page",
+          "delete-pages",
+          "reorder-pages",
+          "ocr",
+          "set-field",
+        ].includes(command.action),
+      )
+    );
+  }
   readonly readOnly: string | null;
+  private form: EditorState["form"];
+  private formRestriction() {
+    return (
+      this.readOnly ??
+      (this.access.allows("form") || this.access.allows("annotate")
+        ? null
+        : "Diese PDF erlaubt das Ausfüllen nicht.")
+    );
+  }
+  private refreshForm() {
+    try {
+      this.form = formWidgets(this.doc, this.formRestriction());
+    } catch {
+      this.form = {
+        widgets: {},
+        warning:
+          "Formularfelder konnten nicht sicher gelesen werden. Nur Anzeige.",
+      };
+    }
+  }
   private sequence = 0;
   private history = [0];
   private saved = 0;
@@ -247,9 +314,12 @@ export class AnnotationEditor {
   constructor(
     private doc: mupdf.PDFDocument,
     private original: Uint8Array<ArrayBuffer>,
+    readonly access = new PdfAccess(doc),
   ) {
     this.readOnly = protectedReason(doc);
+    doc.disableJS();
     doc.enableJournal();
+    this.refreshForm();
   }
   state(): EditorState {
     const j = this.doc.getJournal();
@@ -264,14 +334,19 @@ export class AnnotationEditor {
       dirty: (this.history[j.position] ?? 0) !== this.saved,
       canUndo: this.doc.canUndo(),
       canRedo: this.doc.canRedo(),
-      canPrint: this.doc.hasPermission("print"),
-      ocrReadOnly: ocrRestriction(this.doc, this.readOnly),
+      form: this.form,
+      encrypted: this.access.encrypted,
+      canCopy: this.access.allows("copy"),
+      canExport: this.canExport(j.position),
+      localAnnotations: !!this.readOnly || !this.access.allows("annotate"),
+      canPrint: this.access.allows("print"),
+      ocrReadOnly: ocrRestriction(this.access, this.readOnly),
       readOnly: this.readOnly,
-      ...pageEditingRestrictions(this.doc, this.readOnly),
+      ...pageEditingRestrictions(this.doc, this.pageRestriction()),
     };
   }
   ocrImage(index: number) {
-    const reason = ocrRestriction(this.doc, this.readOnly);
+    const reason = ocrRestriction(this.access, this.readOnly);
     if (reason) throw new Error(reason);
     const page = this.doc.loadPage(index);
     try {
@@ -302,7 +377,8 @@ export class AnnotationEditor {
           inv,
         );
         const editable =
-          !this.readOnly &&
+          ((!this.readOnly && this.access.allows("annotate")) ||
+            this.own.has(a.getObject().asIndirect())) &&
           (supported(type) || !!dimension || !!area) &&
           (type !== "Stamp" ||
             (a.getObject().get("IT").asName() === "StampImage" &&
@@ -329,6 +405,10 @@ export class AnnotationEditor {
           rect,
           contents: a.getContents(),
           editable,
+          copyable:
+            editable &&
+            (this.access.allows("copy") ||
+              this.own.has(a.getObject().asIndirect())),
           color: hex(
             type === "FreeText" ? a.getDefaultAppearance().color : a.getColor(),
           ),
@@ -356,9 +436,10 @@ export class AnnotationEditor {
     }
   }
   copy(index: number, ids: number[]): AnnotationClipboard {
-    if (this.readOnly) throw new Error(this.readOnly);
     if (!ids.length || new Set(ids).size !== ids.length)
       throw new Error("Ungültige Auswahl.");
+    if (!this.access.allows("copy") && ids.some((id) => !this.own.has(id)))
+      throw new Error("Diese PDF erlaubt das Kopieren nicht.");
     const items = this.list(index);
     const selected = ids.map((id) => {
       const item = items.find((a) => a.id === id);
@@ -419,12 +500,19 @@ export class AnnotationEditor {
   }
   apply(c: Extract<AnnotationCommand, MultipleIds>): number[];
   apply(c: Exclude<AnnotationCommand, MultipleIds>): number | null;
-  apply(c: AnnotationCommand): number | number[] | null;
-  apply(c: AnnotationCommand): number | number[] | null {
-    if (this.readOnly) throw new Error(this.readOnly);
+  apply(
+    c: AnnotationCommand,
+    options?: ImportOptions,
+  ): number | number[] | null;
+  apply(
+    c: AnnotationCommand,
+    options?: ImportOptions,
+  ): number | number[] | null {
     if (c.action === "undo" || c.action === "redo") {
       if (c.action === "undo" && this.doc.canUndo()) this.doc.undo();
       if (c.action === "redo" && this.doc.canRedo()) this.doc.redo();
+      this.refreshOwn();
+      if (this.form) this.refreshForm();
       return null;
     }
     if (
@@ -433,7 +521,7 @@ export class AnnotationEditor {
       c.action === "insert-pdf" ||
       c.action === "rotate-page"
     )
-      return this.editPages(c);
+      return this.editPages(c, options);
     const p = this.doc.loadPage(c.page);
     let id: number | number[] | null;
     try {
@@ -482,9 +570,24 @@ export class AnnotationEditor {
       };
       const beforePosition = this.doc.getJournal().position;
       const hadRedo = this.doc.canRedo();
-      this.doc.beginOperation(c.action);
+      const last = this.operations[beforePosition - 1]?.command;
+      // Keep consecutive keystrokes in one undo step, but never modify a
+      // saved revision or a redo branch. Replay stores just the final value.
+      const continued =
+        c.action === "set-field" &&
+        c.session !== undefined &&
+        !hadRedo &&
+        this.history[beforePosition] !== this.saved &&
+        last?.action === "set-field" &&
+        last.widget === c.widget &&
+        last.session === c.session;
+      if (continued) this.doc.beginImplicitOperation();
+      else this.doc.beginOperation(c.action);
       try {
-        if (c.action === "set-scale") {
+        if (c.action === "set-field") {
+          setField(this.doc, p, c, this.formRestriction());
+          id = null;
+        } else if (c.action === "set-scale") {
           setPageScale(this.doc, p.getObject(), c.scale);
           id = null;
         } else if (c.action === "create-area") {
@@ -519,7 +622,7 @@ export class AnnotationEditor {
             id = dimensions.map(create);
           }
         } else if (c.action === "ocr") {
-          const reason = ocrRestriction(this.doc, this.readOnly);
+          const reason = ocrRestriction(this.access, this.readOnly);
           if (reason) throw new Error(reason);
           addOcrLayer(this.doc, p, c.words);
           id = null;
@@ -930,9 +1033,10 @@ export class AnnotationEditor {
           }
         }
         this.doc.endOperation();
+        if (c.action === "set-field") this.refreshForm();
         this.record(
           c,
-          beforePosition,
+          continued ? beforePosition - 1 : beforePosition,
           Array.isArray(id)
             ? [...id]
             : (c.action === "create" ||
@@ -957,6 +1061,7 @@ export class AnnotationEditor {
     command: AnnotationCommand,
     before: number,
     createdIds: number[],
+    password?: string,
   ) {
     const position = this.doc.getJournal().position;
     if (position > before) {
@@ -967,10 +1072,17 @@ export class AnnotationEditor {
         command: structuredClone(command),
         createdIds,
       };
+      if (password)
+        importPasswords.set(this.operations[position - 1], password);
+      if (command.action !== "insert-pdf")
+        for (const id of createdIds) this.own.add(id);
     }
   }
-  private editPages(c: PageCommand): number[] | null {
-    const { insertReadOnly, pageReadOnly } = pageEditingRestrictions(this.doc);
+  private editPages(c: PageCommand, options?: ImportOptions): number[] | null {
+    const { insertReadOnly, pageReadOnly } = pageEditingRestrictions(
+      this.doc,
+      this.pageRestriction(),
+    );
     const reason = c.action === "insert-pdf" ? insertReadOnly : pageReadOnly;
     if (reason) throw new Error(reason);
     const count = this.doc.countPages();
@@ -1032,12 +1144,15 @@ export class AnnotationEditor {
             "Die zusammengestellten Quelldateien überschreiten 150 MB.",
           );
         source = new mupdf.PDFDocument(c.bytes);
-        if (source.needsPassword() || source.wasRepaired())
-          throw new Error(
-            "Geschützte oder beschädigte PDFs können nicht hinzugefügt werden.",
-          );
+        const access = new PdfAccess(source, options?.password);
+        if (source.wasRepaired())
+          throw new Error("Beschädigte PDFs können nicht hinzugefügt werden.");
+        if (!access.allows("copy"))
+          throw new Error("Die Beilage erlaubt die Entnahme von Seiten nicht.");
         const protectedSource = protectedReason(source);
         if (protectedSource) throw new Error(protectedSource);
+        if (access.encrypted && !options?.confirmed)
+          throw new PdfChallenge("protection");
         if (count + source.countPages() > 2000)
           throw new Error("Zusammen sind maximal 2000 Seiten erlaubt.");
         insert = prepareImport(this.doc, source, c.at, c.name.slice(0, 255));
@@ -1073,7 +1188,7 @@ export class AnnotationEditor {
           page.put("Rotate", (((rotation + c.degrees) % 360) + 360) % 360);
         } else ids = insert!();
         this.doc.endOperation();
-        this.record(c, before, ids ? [...ids] : []);
+        this.record(c, before, ids ? [...ids] : [], options?.password);
         return ids;
       } catch (error) {
         this.doc.abandonOperation();
@@ -1089,10 +1204,14 @@ export class AnnotationEditor {
     ids: Map<number, number>,
   ) {
     const command = structuredClone(operation.command);
+    if (command.action === "set-field") delete command.session;
     if ("id" in command) command.id = ids.get(command.id) ?? command.id;
     if (command.action === "move" || command.action === "delete-many")
       command.ids = command.ids.map((id) => ids.get(id) ?? id);
-    const id = this.apply(command);
+    const id = this.apply(command, {
+      password: importPasswords.get(operation),
+      confirmed: true,
+    });
     const created = Array.isArray(id) ? id : id === null ? [] : [id];
     operation.createdIds.forEach((originalId, index) => {
       if (created[index] === undefined)
@@ -1113,6 +1232,7 @@ export class AnnotationEditor {
       }
     } finally {
       while (this.doc.getJournal().position > position) this.doc.undo();
+      this.refreshOwn();
     }
   }
   private sourceForOutput(): Uint8Array<ArrayBuffer> {
@@ -1124,16 +1244,22 @@ export class AnnotationEditor {
     return header > 0 ? this.original.subarray(header) : this.original;
   }
   printCopy(): Uint8Array<ArrayBuffer> {
-    if (!this.doc.hasPermission("print"))
+    if (!this.access.allows("print"))
       throw new Error("Diese PDF erlaubt das Drucken nicht.");
+    if (this.access.encrypted || this.readOnly)
+      return printRaster(this.doc, this.access.allows("print-hq"), this.own);
     // A confirmed save can be clean with edits still in the journal. Only
-    // position zero is the original, including for signed or read-only PDFs.
+    // position zero is the original.
     return this.doc.getJournal().position === 0
       ? this.sourceForOutput().slice()
       : this.export();
   }
   export(): Uint8Array<ArrayBuffer> {
     if (this.readOnly) throw new Error(this.readOnly);
+    if (!this.canExport(this.doc.getJournal().position))
+      throw new Error(
+        "Diese PDF erlaubt das Einbetten der eigenen Annotationen nicht.",
+      );
     // Incremental updates retain original streams and unsupported PDF objects.
     if (!this.doc.canBeSavedIncrementally())
       throw new Error(
@@ -1145,23 +1271,37 @@ export class AnnotationEditor {
     const output = new mupdf.PDFDocument(source);
     let buffer: mupdf.Buffer | undefined;
     try {
-      const replay = new AnnotationEditor(output, source);
+      const replay = new AnnotationEditor(
+        output,
+        source,
+        this.access.reopen(output),
+      );
       const ids = new Map<number, number>();
       const active = this.operations.slice(0, this.doc.getJournal().position);
-      for (const operation of active) replay.replayOperation(operation, ids);
+      for (const operation of active) {
+        // Page calibration is a session preference without content edit rights.
+        if (
+          operation.command.action === "set-scale" &&
+          !this.access.allows("edit")
+        )
+          continue;
+        replay.replayOperation(operation, ids);
+      }
       // A deletion must also discard superseded revisions and unreachable page
       // objects from the exported file. Keep the normal incremental path otherwise.
       const deleted = active.some(
         ({ command }) => command.action === "delete-pages",
       );
       buffer = output.saveToBuffer(
-        deleted ? "garbage=1,compress=yes" : "incremental=yes,compress=yes",
+        (deleted ? "garbage=1" : "incremental=yes") +
+          ",compress=yes,encrypt=keep",
       );
       const bytes = new Uint8Array(buffer.asUint8Array());
       if (bytes.length > 150 * 1024 * 1024)
         throw new Error("Die exportierte PDF überschreitet 150 MB.");
       const check = new mupdf.PDFDocument(bytes);
       try {
+        this.access.reopen(check);
         if (check.wasRepaired() || check.countPages() !== this.doc.countPages())
           throw new Error(
             "Die exportierte PDF hat die Prüfung nicht bestanden.",

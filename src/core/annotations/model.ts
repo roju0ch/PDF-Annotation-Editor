@@ -14,6 +14,7 @@ export type Annotation = {
   rect: PdfRect;
   contents: string;
   editable: boolean;
+  copyable?: boolean;
   color: string;
   width: number;
   fontSize: number;
@@ -50,7 +51,31 @@ export type PageCommand =
       bytes: Uint8Array<ArrayBuffer>;
       name: string;
     };
+export type FormWidget = {
+  id: number;
+  group: number;
+  bounds: PdfRect;
+  label: string;
+  rotation: number;
+} & (
+  | { kind: "text"; value: string; multiline: boolean; maxLength: number }
+  | { kind: "checkbox" | "radiobutton"; value: string; on: string }
+  | {
+      kind: "combobox" | "listbox";
+      value: string;
+      options: { label: string; value: string }[];
+    }
+  | { kind: "unsupported"; reason: string }
+);
+export type FieldChange = {
+  action: "set-field";
+  page: number;
+  widget: number;
+  value: string;
+  session?: number;
+};
 export type AnnotationCommand =
+  | FieldChange
   | PageCommand
   | { action: "set-scale"; page: number; scale: number }
   | { action: "create-area"; page: number; area: Area; color: string }
@@ -112,8 +137,14 @@ export type EditorState = {
   canUndo: boolean;
   canRedo: boolean;
   canPrint: boolean;
+  encrypted?: boolean;
+  canCopy?: boolean;
+  canExport?: boolean;
+  localAnnotations?: boolean;
   ocrReadOnly: string | null;
+  /** Original document restriction. Personal marks can still live in memory. */
   readOnly: string | null;
+  form?: { widgets: Record<number, FormWidget[]>; warning?: string };
   partiallyTagged?: boolean;
   insertReadOnly?: string | null;
   pageReadOnly?: string | null;

@@ -82,6 +82,8 @@ import {
   type Point,
   type View,
 } from "./core/viewport";
+import { usePdfAccessDialog } from "./app/PdfAccessDialog";
+import { PdfFormFields } from "./app/PdfFormFields";
 import "./style.css";
 const initial: View = { x: 24, y: 24, scale: 1 };
 const initialBox: Point = { x: 800, y: 600 };
@@ -137,7 +139,7 @@ export default function App() {
   const desktopWebKit =
     linuxDesktop ||
     (isTauri() && !ios && /\bMacintosh\b/.test(navigator.userAgent));
-  const exportLabel = ios
+  const defaultExportLabel = ios
     ? "PDF speichern …"
     : usesNativeSave()
       ? "PDF speichern unter …"
@@ -154,6 +156,7 @@ export default function App() {
     openSequence = useRef(0),
     openingClient = useRef<PdfClient | null>(null);
   const discard = useDocumentDiscardDialog(stage);
+  const accessDialog = usePdfAccessDialog(stage);
   const cancelPendingPointer = useRef<() => void>(() => {});
   const cancelTouchMomentum = useRef<() => void>(() => {});
   const canvases = useRef(new Map<number, HTMLCanvasElement>());
@@ -295,11 +298,21 @@ export default function App() {
     invalidate,
     setError,
     pagesChanged,
+    accessDialog.request,
   );
+  const protectedPdf =
+    annotation.state.encrypted || !!annotation.state.readOnly;
+  const exportLabel = annotation.state.encrypted
+    ? "PDF speichern unter …"
+    : defaultExportLabel;
   const ocr = useOcr(stage, client, annotation, setError);
   const textMode = annotation.tool === "pdfText";
   const searchBlocked =
-    !pages.length || loading || annotation.formDirty || annotation.busy;
+    !pages.length ||
+    loading ||
+    annotation.formDirty ||
+    annotation.busy ||
+    annotation.state.canCopy === false;
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
     setSearchMark(null);
@@ -736,6 +749,13 @@ export default function App() {
       // A click outside a menu dismisses it; it must not also draw on the PDF.
       if (document.querySelector(openMenuSelector)) return;
       if (!current.current.pages.length) return;
+      if (
+        e.button === 0 &&
+        !space &&
+        e.target instanceof Element &&
+        e.target.closest(".pdf-field")
+      )
+        return;
       if (pencilActive && e.pointerType === "touch") return;
       annotationInput.current.hover(local(e));
       if (e.pointerType === "touch") {
@@ -1013,6 +1033,7 @@ export default function App() {
         textInput.current.word(local(e));
     };
     const context = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest(".pdf-field")) return;
       // The touch timer arbitrates the hold alongside scroll, drag, and pinch.
       if (
         pencilActive ||
@@ -1240,7 +1261,22 @@ export default function App() {
         throw new Error(messages.badFile);
       candidate = new PdfClient();
       openingClient.current = candidate;
-      const result = await candidate.request({ type: "open", data });
+      let result = await candidate.request({ type: "open", data });
+      let retry = false;
+      while (result.challenge === "password") {
+        const password = await accessDialog.request(
+          retry ? "retry" : "password",
+        );
+        if (password === null || token !== openSequence.current)
+          return "handled";
+        // The first buffer was transferred to the disposable candidate worker.
+        result = await candidate.request({
+          type: "open",
+          data: await file.arrayBuffer(),
+          password,
+        });
+        retry = true;
+      }
       if (token !== openSequence.current) return "handled";
       const infos = result.pages;
       if (!infos?.length || !result.editor) throw new Error(messages.badFile);
@@ -1416,7 +1452,8 @@ export default function App() {
               !ready ||
               annotation.busy ||
               annotation.formDirty ||
-              !!annotation.state.readOnly
+              !!annotation.state.readOnly ||
+              annotation.state.canExport === false
             }
             onClick={ios ? undefined : () => void annotation.save()}
           >
@@ -1446,13 +1483,13 @@ export default function App() {
             <input
               key={fileInfo.fileName}
               name="fileName"
-              defaultValue={fileInfo.fileName}
+              defaultValue={annotation.saveName}
               maxLength={255}
               required
             />
           </label>
           <button type="submit">Speichern unter …</button>
-          {fileInfo.sourceId && (
+          {fileInfo.sourceId && !annotation.state.encrypted && (
             <button
               type="button"
               onClick={() => {
@@ -1505,7 +1542,9 @@ export default function App() {
           }
           onClick={() => void annotation.print()}
         >
-          Dokument drucken …
+          {protectedPdf && annotation.state.canPrint
+            ? "Mit Annotationen als PDF drucken …"
+            : "Dokument drucken …"}
         </button>
         <button
           id="ocr-page"
@@ -1668,6 +1707,7 @@ export default function App() {
       <AnnotationToolbar editor={annotation} ready={ready} />
       <FreeTextDialog editor={annotation} returnFocus={stage} />
       {discard.dialog}
+      {accessDialog.dialog}
       {pdfDrop.dialog}
       {ocr.dialog}
       <PageOrganizer
@@ -1686,6 +1726,28 @@ export default function App() {
           <button onClick={() => setError("")} aria-label="Meldung schließen">
             ×
           </button>
+        </div>
+      )}
+      {protectedPdf && (
+        <div className="pdf-access" role="status">
+          <span>
+            {annotation.state.readOnly && annotation.state.readOnly + " "}
+            {annotation.state.localAnnotations
+              ? annotation.state.canPrint
+                ? "Eigene Markierungen bleiben in dieser Sitzung. Eine Druckkopie ist möglich."
+                : "Eigene Markierungen bleiben nur in dieser Sitzung. Speichern der Markierungen und Drucken sind gesperrt."
+              : "Geschützte PDF · Speichern unter erstellt eine verschlüsselte Kopie."}
+          </span>
+          {annotation.state.canPrint && annotation.state.localAnnotations && (
+            <button
+              disabled={
+                annotation.busy || annotation.formDirty || !!annotation.draft
+              }
+              onClick={() => void annotation.print()}
+            >
+              Mit Annotationen als PDF drucken …
+            </button>
+          )}
         </div>
       )}
       <div className="workspace">
@@ -1768,6 +1830,42 @@ export default function App() {
                       selection={pdfText.selection}
                     />
                   )}
+                  {annotation.tool === "select" &&
+                    !annotation.formDirty &&
+                    annotation.state.form?.widgets[p.id] && (
+                      <PdfFormFields
+                        fields={annotation.state.form.widgets[p.id]}
+                        page={i}
+                        info={p}
+                        pending={annotation.pendingField}
+                        change={annotation.changeField}
+                        reveal={(rect) => {
+                          const viewport =
+                            stage.current?.getBoundingClientRect();
+                          if (!viewport) return;
+                          const dx =
+                            rect.left < viewport.left ||
+                            rect.right > viewport.right
+                              ? viewport.left +
+                                viewport.width / 2 -
+                                (rect.left + rect.width / 2)
+                              : 0;
+                          const dy =
+                            rect.top < viewport.top ||
+                            rect.bottom > viewport.bottom
+                              ? viewport.top +
+                                viewport.height / 2 -
+                                (rect.top + rect.height / 2)
+                              : 0;
+                          if (dx || dy)
+                            updateView((v) => ({
+                              ...v,
+                              x: v.x + dx,
+                              y: v.y + dy,
+                            }));
+                        }}
+                      />
+                    )}
                   <AnnotationOverlay
                     editor={annotation}
                     info={p}
@@ -1873,6 +1971,7 @@ export default function App() {
             {textMode && (pdfText.pending || pdfText.notice) && !annotation.busy
               ? `${annotation.unsaved ? " · " : ""}${pdfText.pending ? "Textauswahl wird vorbereitet …" : pdfText.notice}`
               : ""}
+            {!annotation.busy && annotation.state.form?.warning}
             {!textMode && annotation.notice && !annotation.busy
               ? `${annotation.unsaved ? " · " : ""}${annotation.notice}`
               : ""}
@@ -1884,7 +1983,7 @@ export default function App() {
               : rendering
                 ? "Details werden geladen …"
                 : ready
-                  ? `${pages.length} Seiten · ${annotation.state.readOnly ? "Nur Ansicht" : "Native Annotationen"}`
+                  ? `${pages.length} Seiten · ${annotation.state.localAnnotations ? "Lokale Annotationen" : "Native Annotationen"}`
                   : "Bereit"}
           </span>
         </footer>

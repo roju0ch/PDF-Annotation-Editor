@@ -96,14 +96,14 @@ export function AnnotationContextMenu({
           )}
           <button
             role="menuitem"
-            disabled={editor.busy || editor.selection.length === 0}
+            disabled={editor.busy || !editor.canCopySelection}
             onClick={() => activate(() => void editor.copySelection())}
           >
             Kopieren <kbd>Strg+C</kbd>
           </button>
           <button
             role="menuitem"
-            disabled={editor.busy || editor.selection.length === 0}
+            disabled={editor.busy || !editor.canCopySelection}
             onClick={() => activate(() => void editor.copySelection(true))}
           >
             Ausschneiden <kbd>Strg+X</kbd>

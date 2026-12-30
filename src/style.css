@@ -1311,3 +1311,65 @@ dialog[aria-label="Text manuell kopieren"] textarea {
     padding-inline: 4px;
   }
 }
+
+/* At rest the PDF appearance is authoritative. Only the focused control
+   covers it, inside the very same transformed page as the native raster. */
+.sheet .pdf-field {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  padding: 0 2px;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  line-height: 1.15;
+  border: 1px solid #08706c55;
+  border-radius: 1px;
+  background: #109b970d;
+  color: transparent;
+  resize: none;
+  appearance: none;
+  user-select: text;
+}
+.sheet .pdf-field:hover {
+  outline: 1px solid #08706c;
+}
+.sheet .pdf-field:focus {
+  appearance: auto;
+  background: white;
+  color: #163839;
+  outline: 1px solid #08706c;
+  accent-color: #08706c;
+  z-index: 3;
+}
+.sheet .pdf-field.unavailable {
+  border: 0;
+  background: transparent;
+  cursor: help;
+}
+
+.pdf-access {
+  background: #ebf6f3;
+  border-bottom: 1px solid #b7d7d0;
+  padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+}
+.pdf-access button {
+  white-space: normal;
+  border-color: #08706c;
+  color: #07514e;
+}
+.pdf-password {
+  display: block;
+  width: 100%;
+  font-size: 16px;
+  padding: 8px;
+  border-radius: 5px;
+  border: 1px solid #8aacab;
+  margin: 6px 0 16px;
+}
